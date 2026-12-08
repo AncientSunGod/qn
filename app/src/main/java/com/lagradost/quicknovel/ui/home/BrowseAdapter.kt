@@ -3,6 +3,10 @@ package com.lagradost.quicknovel.ui.home
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import coil3.SingletonImageLoader
+import coil3.load
+import coil3.request.error
+import coil3.request.placeholder
 import com.lagradost.quicknovel.CommonActivity.activity
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.MainActivity.Companion.navigate
@@ -33,7 +37,16 @@ class BrowseAdapter : NoStateAdapter<MainAPI>(BaseDiffCallback(itemSame = { a, b
 
         binding.apply {
             browseText.text = item.name
-            item.iconId?.let { browseIcon.setImageResource(it) }
+            val fallbackIcon = item.iconId ?: R.drawable.extension_24px
+            val iconUrl = item.iconUrl
+            if (!iconUrl.isNullOrBlank()) {
+                browseIcon.load(iconUrl, SingletonImageLoader.get(browseIcon.context)) {
+                    placeholder(fallbackIcon)
+                    error(fallbackIcon)
+                }
+            } else {
+                browseIcon.setImageResource(fallbackIcon)
+            }
             browseIconBackground.setCardBackgroundColor(
                 ContextCompat.getColor(
                     browseIconBackground.context,

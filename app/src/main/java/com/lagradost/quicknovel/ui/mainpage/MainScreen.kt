@@ -50,11 +50,13 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lagradost.cloudstream4.compose.Colors
 import com.lagradost.cloudstream4.compose.SingleSelectDialog
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import com.lagradost.quicknovel.R
@@ -131,8 +133,11 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
     val settings = rememberAppSettings()
     val searchIsRow = settings.main.isRow
     val searchIsRowState by searchIsRow.collectAsState()
+    val hasWallpaper = com.lagradost.cloudstream4.compose.LocalGlassStyle.current.hasWallpaper
 
     Scaffold(
+        containerColor = if (hasWallpaper) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             MainPageSearchBar(
                 openQuery = state.openQuery,
@@ -207,13 +212,11 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                 val cfChallenge = remember(visibleError) {
                     com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(visibleError)
                 }
-                Surface(
+                Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(24.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 2.dp,
+                        .padding(24.dp)
+                        .liquidGlass(shape = RoundedCornerShape(22.dp)),
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
@@ -547,17 +550,23 @@ fun RowScope.SelectButton(text: String, onClick: () -> Unit) {
         selected = true,
         onClick = onClick,
         modifier = Modifier.weight(1.0f),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = true,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+        ),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.background,
+            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
             selectedLabelColor = MaterialTheme.colorScheme.onBackground,
-            selectedTrailingIconColor = MaterialTheme.colorScheme.onBackground,
+            selectedTrailingIconColor = MaterialTheme.colorScheme.primary,
         ),
         label = {
             Text(
                 text = text,
                 maxLines = 1,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         trailingIcon = {

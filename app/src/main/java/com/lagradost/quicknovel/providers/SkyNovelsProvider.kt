@@ -160,7 +160,10 @@ object SkyNovelsProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val root = app.get("${apiBase}novels?q=$query", referer = mainUrl)
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        val root = app.get("${apiBase}novels?q=$encoded", referer = mainUrl)
             .parsed<NovelListResponse>()
         return root.novels.mapNotNull(::toSearchResponse)
     }

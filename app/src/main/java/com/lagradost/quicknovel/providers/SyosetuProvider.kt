@@ -1,8 +1,9 @@
 package com.lagradost.quicknovel.providers
 
-import android.net.Uri
 import com.lagradost.quicknovel.*
+import org.json.JSONArray
 import org.jsoup.nodes.Document
+import java.net.URLEncoder
 
 object SyosetuProvider : MainAPI() {
     override val name = "Syosetu"
@@ -11,6 +12,7 @@ object SyosetuProvider : MainAPI() {
     override val iconBackgroundId = R.color.white
     override val lang = "ja"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
     private val ncodeUrl = "https://ncode.syosetu.com"
 
     override val mainCategories = listOf(
@@ -126,7 +128,32 @@ object SyosetuProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/search.php?search_type=novel&word=${Uri.encode(query)}&order=hyoka"
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+
+        val apiResults = runCatching {
+            val apiUrl = "https://api.syosetu.com/novelapi/api/?out=json&word=$encoded&lim=30"
+            val raw = app.get(apiUrl).text
+            val arr = JSONArray(raw)
+            buildList {
+                // Index 0 contains allcount metadata object
+                for (i in 1 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val title = obj.optString("title", "").trim()
+                    val ncode = obj.optString("ncode", "").trim().lowercase()
+                    if (title.isBlank() || ncode.isBlank()) continue
+                    add(
+                        newSearchResponse(title, "$ncodeUrl/$ncode/") {
+                            posterUrl = ""
+                        }
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (apiResults.isNotEmpty()) return apiResults
+
+        val url = "$mainUrl/search.php?search_type=novel&word=$encoded&order=hyoka"
         val document = app.get(url).document
 
         return document.select("div.searchkekka_box").mapNotNull { result ->

@@ -41,9 +41,31 @@ object CookiesUtils {
     }
 
 
-    /** Removes Cloudflare clearance cookies for a host to force a clean bypass. */
+    private fun isCloudflareCookieName(name: String): Boolean {
+        val lower = name.trim().lowercase()
+        return lower == "cf_clearance" ||
+            lower == "__cf_bm" ||
+            lower == "__cflb" ||
+            lower == "cf_ob_info" ||
+            lower == "cf_use_ob" ||
+            lower.startsWith("cf_chl")
+    }
+
+    /**
+     * Removes only Cloudflare clearance/challenge cookies for a host so existing
+     * site auth or read-token cookies (such as fr_read) remain intact.
+     */
+    fun clearClearanceCookiesForHost(url: HttpUrl) {
+        clearCookieNamesForHost(url, ::isCloudflareCookieName)
+    }
+
+    /** Removes all cookies for a host. */
     fun clearCookiesForHost(url: HttpUrl) {
-        val manager = CookieManager.getInstance()
+        clearCookieNamesForHost(url) { true }
+    }
+
+    private fun clearCookieNamesForHost(url: HttpUrl, predicate: (String) -> Boolean) {
+        val manager = runCatching { CookieManager.getInstance() }.getOrNull() ?: return
         val uri = url.toString()
         val host = url.host
         val rootDomain = url.topPrivateDomain() ?: host
@@ -53,7 +75,7 @@ object CookiesUtils {
 
         rawCookies.split(";").forEach {
             val name = it.split("=").firstOrNull()?.trim()
-            if (!name.isNullOrBlank()) keys.add(name)
+            if (!name.isNullOrBlank() && predicate(name)) keys.add(name)
         }
 
         keys.forEach { name ->

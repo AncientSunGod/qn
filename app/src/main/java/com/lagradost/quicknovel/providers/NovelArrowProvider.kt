@@ -93,6 +93,7 @@ object NovelArrowProvider : MainAPI() {
     override val mainUrl = "https://novelping.com"
     override val hasMainPage = true
     override val usesCloudFlareKiller = true
+    override val iconId = com.lagradost.quicknovel.R.drawable.icon_novelping
 
     private val apiBase = "$mainUrl/api-web"
 

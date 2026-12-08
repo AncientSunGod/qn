@@ -6,9 +6,11 @@ import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateTo
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,9 +33,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.TopAppBarState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.quicknovel.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -64,12 +67,19 @@ fun BaseSearchBar(
     content: @Composable ColumnScope.() -> Unit,
 ) {
 
+    val glassStyle = com.lagradost.cloudstream4.compose.LocalGlassStyle.current
+    val hasWallpaper = glassStyle.hasWallpaper
+    val headerWashAlpha = if (hasWallpaper) {
+        (glassStyle.containerAlpha * 0.24f).coerceIn(0.10f, 0.30f)
+    } else {
+        (glassStyle.containerAlpha * 0.72f).coerceIn(0.45f, 0.78f)
+    }
     CustomFlexibleTopAppBar(scrollBehavior = scrollBehavior) {
         Column(
             modifier
                 .fillMaxWidth()
                 .wrapContentHeight()
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(MaterialTheme.colorScheme.background.copy(alpha = headerWashAlpha))
                 .semantics { isTraversalGroup = true },
         ) {
             RootBaseSearchBar(
@@ -80,8 +90,18 @@ fun BaseSearchBar(
                 leadingIcon = leadingIcon,
                 placeholder = placeholder
             )
-            Spacer(modifier = Modifier.height(5.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             content()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(
+                        MaterialTheme.colorScheme.onBackground.copy(
+                            alpha = if (hasWallpaper) (glassStyle.borderAlpha * 0.75f) else 0.12f
+                        )
+                    )
+            )
         }
     }
 }
@@ -94,21 +114,44 @@ fun RootBaseSearchBar(
     textFieldState: TextFieldState = rememberTextFieldState(),
     trailingIcon: @Composable (() -> Unit)? = null,
     leadingIcon: @Composable (() -> Unit)? = null,
-    containerColor: Color = MaterialTheme.colorScheme.background,
+    containerColor: Color = Color.Transparent,
     placeholder: String = stringResource(R.string.search_hint),
     windowInsets: WindowInsets = SearchBarDefaults.windowInsets,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val glassStyle = com.lagradost.cloudstream4.compose.LocalGlassStyle.current
+    val searchShape = RoundedCornerShape(18.dp)
+    val glassAlpha = if (glassStyle.hasWallpaper) {
+        (glassStyle.containerAlpha * 0.56f).coerceIn(0.24f, 0.58f)
+    } else {
+        (glassStyle.containerAlpha * 0.85f).coerceIn(0.48f, 0.88f)
+    }
     SearchBar(
         windowInsets = windowInsets,
+        shape = searchShape,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp)
+            .padding(horizontal = 12.dp)
+            .liquidGlass(shape = searchShape, containerAlpha = glassAlpha)
             .semantics { traversalIndex = 0f },
         colors = SearchBarColors(
-            containerColor = containerColor,
+            containerColor = if (containerColor == Color.Transparent) {
+                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = glassAlpha)
+            } else {
+                containerColor
+            },
             dividerColor = Color.Transparent,
-            inputFieldColors = inputFieldColors()
+            inputFieldColors = inputFieldColors(
+                focusedTextColor = MaterialTheme.colorScheme.onBackground,
+                unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+                cursorColor = MaterialTheme.colorScheme.primary,
+                focusedLeadingIconColor = MaterialTheme.colorScheme.primary,
+                unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedTrailingIconColor = MaterialTheme.colorScheme.onBackground,
+                unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         ),
         inputField = {
             SearchBarDefaults.InputField(
@@ -141,14 +184,11 @@ fun CustomFlexibleTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null,
     content: @Composable () -> Unit,
 ) {
-    // Sets the app bar's height offset to collapse the entire bar's height when content is
-    // scrolled.
-    var heightOffsetLimit by remember {
-        mutableFloatStateOf(0f)
-    }
-    LaunchedEffect(heightOffsetLimit) {
-        if (scrollBehavior?.state?.heightOffsetLimit != heightOffsetLimit) {
-            scrollBehavior?.state?.heightOffsetLimit = heightOffsetLimit
+    val measuredHeightLimitRef = remember { floatArrayOf(0f) }
+    SideEffect {
+        val target = measuredHeightLimitRef[0]
+        if (scrollBehavior != null && scrollBehavior.state.heightOffsetLimit != target) {
+            scrollBehavior.state.heightOffsetLimit = target
         }
     }
 
@@ -173,21 +213,28 @@ fun CustomFlexibleTopAppBar(
     }
 
     // Compose a Surface with a TopAppBarLayout content.
-    // The surface's background color is animated as specified above.
     // The height of the app bar is determined by subtracting the bar's height offset from the
-    // app bar's defined constant height value (i.e. the ContainerHeight token).
-    Surface(modifier = modifier.then(appBarDragModifier)) {
+    // app bar's measured height.
+    Surface(
+        color = Color.Transparent,
+        modifier = modifier.then(appBarDragModifier),
+    ) {
         Layout(
             content = content,
-            modifier = modifier,
+            modifier = Modifier.fillMaxWidth(),
             measurePolicy = { measurables, constraints ->
-                val placeable = measurables.first().measure(constraints.copy(minWidth = 0))
-                heightOffsetLimit = placeable.height.toFloat() * -1
-                val scrollOffset = scrollBehavior?.state?.heightOffset ?: 0f
-                val height = placeable.height.toFloat() + scrollOffset
-                val layoutHeight = maxOf(0, height.roundToInt())
-                layout(constraints.maxWidth, layoutHeight) {
-                    placeable.place(0, scrollOffset.toInt())
+                val placeable = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0))
+                if (placeable == null) {
+                    measuredHeightLimitRef[0] = 0f
+                    layout(constraints.maxWidth, 0) {}
+                } else {
+                    measuredHeightLimitRef[0] = placeable.height.toFloat() * -1f
+                    val scrollOffset = (scrollBehavior?.state?.heightOffset ?: 0f).takeIf { it.isFinite() } ?: 0f
+                    val height = placeable.height.toFloat() + scrollOffset
+                    val layoutHeight = if (height.isFinite()) maxOf(0, height.roundToInt()) else placeable.height
+                    layout(constraints.maxWidth, layoutHeight) {
+                        placeable.place(0, scrollOffset.toInt())
+                    }
                 }
             }
         )

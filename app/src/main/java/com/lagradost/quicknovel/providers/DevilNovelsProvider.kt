@@ -21,6 +21,25 @@ object DevilNovelsProvider : MainAPI() {
     override val iconId = R.drawable.icon_devilnovels
     override val lang = "es"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
+
+    private fun checkDevilChallenge(statusCode: Int, body: String, url: String) {
+        if (statusCode == 403 || com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                statusCode = statusCode,
+                cfRay = null,
+                server = null,
+                cfMitigated = null,
+                location = null,
+                bodySample = body.take(8192),
+            )
+        ) {
+            throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                url = url,
+                host = "devilnovels.com",
+                message = "Cloudflare verification required for devilnovels.com. Tap 'Open verification' to continue.",
+            )
+        }
+    }
 
     override suspend fun loadMainPage(
         page: Int,
@@ -132,11 +151,18 @@ object DevilNovelsProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
         val url = "$mainUrl/wp-admin/admin-ajax.php"
-        val document = app.post(url = url, data = mapOf(
-            "action" to "pvc_live_search",
-            "s" to "a will etern"
-        )).parsed<DevilNovelSearchResponse>()
+        val res = app.post(
+            url = url,
+            data = mapOf(
+                "action" to "pvc_live_search",
+                "s" to trimmed
+            )
+        )
+        checkDevilChallenge(res.code, res.text, url)
+        val document = res.parsed<DevilNovelSearchResponse>()
 
         return document.data.map { card ->
             newSearchResponse(card.title, card.link) {

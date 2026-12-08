@@ -23,6 +23,7 @@ object RoyalRoadProvider : MainAPI() {
     override val rateLimitTime = 2000L
     override val hasMainPage = true
     override val hasReviews = true
+    override val usesCloudFlareKiller = true
     override val iconId = R.drawable.big_icon_royalroad
     override val iconBackgroundId = R.color.royalRoadColor
     private const val API = "https://api.royalroad.com/v1"

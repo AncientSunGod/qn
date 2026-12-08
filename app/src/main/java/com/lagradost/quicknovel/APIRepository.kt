@@ -41,6 +41,7 @@ private fun String?.removeAds(): String? {
 
 
 class APIRepository(val api: MainAPI) {
+    val iconUrl: String? get() = api.iconUrl
     val unixTime: Long
         get() = System.currentTimeMillis() / 1000L
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream4.compose.Screen
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.quicknovel.CommonActivity
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.MainActivity.Companion.navigate
@@ -125,8 +126,11 @@ fun HomeScreenContent(
     }
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(snapAnimationSpec = null)
+    val hasWallpaper = com.lagradost.cloudstream4.compose.LocalGlassStyle.current.hasWallpaper
 
     Scaffold(
+        containerColor = if (hasWallpaper) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             BaseSearchBar(
                 placeholder = stringResource(R.string.explore) + "…",
@@ -205,6 +209,8 @@ fun HomeScreenContent(
                 Column(
                     modifier = Modifier
                         .align(Alignment.Center)
+                        .padding(24.dp)
+                        .liquidGlass(shape = RoundedCornerShape(22.dp))
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -213,7 +219,7 @@ fun HomeScreenContent(
                         painter = painterResource(R.drawable.extension_24px),
                         contentDescription = null,
                         modifier = Modifier.size(44.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = if (apis.isEmpty()) {
@@ -222,7 +228,7 @@ fun HomeScreenContent(
                             "No sources match \"$filterQuery\"."
                         },
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (filterQuery.isNotBlank() || effectiveSelectedLang != "all") {
@@ -243,7 +249,7 @@ fun HomeScreenContent(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(if (isLandscape) 4 else 2),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 108.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -264,35 +270,29 @@ private fun HomeProviderCard(
     api: MainAPI,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp,
+    val cardShape = RoundedCornerShape(18.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .liquidGlass(shape = cardShape)
             .clickable(onClick = onClick),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 11.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colorResource(api.iconBackgroundId)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(api.iconId ?: R.drawable.extension_24px),
-                    contentDescription = api.name,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
+            com.lagradost.quicknovel.ui.common.ProviderIcon(
+                iconId = api.iconId,
+                iconUrl = api.iconUrl,
+                iconBackgroundId = api.iconBackgroundId,
+                contentDescription = api.name,
+                containerSize = 44.dp,
+                iconSize = 32.dp,
+                cornerRadius = 12.dp,
+            )
 
             Column(
                 modifier = Modifier.weight(1f),

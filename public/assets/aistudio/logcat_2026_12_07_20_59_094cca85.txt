@@ -1,0 +1,442 @@
+2026-12-07 20:59:05 18555-18555 uicknovel.debug I Late-enabling -Xcheck:jni
+
+2026-12-07 20:59:05 18555-18555 uicknovel.debug E Unknown bits set in runtime_flags: 0x40000000
+
+2026-12-07 20:59:05 18555-18555 uicknovel.debug I Using generational CollectorTypeCMC GC.
+
+2026-12-07 20:59:05 18555-18555 nativeloader D Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
+
+2026-12-07 20:59:05 18555-18555 OplusActivityThreadExtImpl D java.lang.NoSuchMethodException: dalvik.system.VMRuntime.SupressionGC [int, int]
+
+2026-12-07 20:59:05 18555-18555 OneTrace I Mark active for pid=18555? true
+
+2026-12-07 20:59:05 18555-18555 cutils-dev D otrace_set_tracing_enabled? true tag:0
+
+2026-12-07 20:59:05 18555-18560 cutils-dev D properties changed in otrace_seq_number_changed!
+
+2026-12-07 20:59:05 18555-18566 OplusActivityManager D get AMS extension: android.os.BinderProxy@c6a7b67
+
+2026-12-07 20:59:05 18555-18566 OplusAppHeapManager D java.lang.NoSuchMethodException: dalvik.system.VMRuntime.updateProcessValue [int, int, int]
+
+2026-12-07 20:59:05 18555-18566 SurfaceSyncGroup D preCreateSurfaceSyncGroupTimerThread
+
+2026-12-07 20:59:05 18555-18555 CompactWindowAppManager D initCompactApplicationInfo CompactMode: , NormalMode:
+
+2026-12-07 20:59:05 18555-18555 Configuration V Updating configuration, locales updated from [] to [en_GB]
+
+2026-12-07 20:59:05 18555-18555 OplusScrollToTopManager D setIsInWhiteList false
+
+2026-12-07 20:59:05 18555-18555 OplusViewDebugManager D OplusViewDebugManager Constructor android.view.debug.OplusViewDebugManager@ef2a9bd [mHasViewDebugProperty true] [mHasMsgDebugProperty false] [DEBUG false] [EXTRAINFOENABLE false] [LIGHT_OS true]
+
+2026-12-07 20:59:05 18555-18555 libc W Access denied finding property "ro.odm.prev.product.name"
+
+2026-12-07 20:59:05 18555-18555 libc W Access denied finding property "ro.vendor.oplus.gundam"
+
+2026-12-07 20:59:05 18555-18555 ApplicationLoaders D Returning zygote-cached class loader: /system_ext/framework/androidx.window.extensions.jar
+
+2026-12-07 20:59:05 18555-18555 ApplicationLoaders D Returning zygote-cached class loader: /system_ext/framework/androidx.window.sidecar.jar
+
+2026-12-07 20:59:06 18555-18555 nativeloader D Configuring clns-9 for other apk /data/app/~~x_NlqZl087DD1QPnn_mH7g==/com.lagradost.quicknovel.debug-X9Hm5jgxkyXWA-GzQzX5eg==/base.apk. target_sdk_version=37, uses_libraries=, library_path=/data/app/~~x_NlqZl087DD1QPnn_mH7g==/com.lagradost.quicknovel.debug-X9Hm5jgxkyXWA-GzQzX5eg==/lib/arm64:/data/app/~~x_NlqZl087DD1QPnn_mH7g==/com.lagradost.quicknovel.debug-X9Hm5jgxkyXWA-GzQzX5eg==/base.apk!/lib/arm64-v8a, permitted_path=/data:/mnt/expand:/data/user/0/com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:06 18555-18555 uicknovel.debug I AssetManager2(0xb400007b0b3f0428) locale list changing from [] to [en-GB]
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V Currently set values for:
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V angle_gl_driver_selection_pkgs=[]
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V angle_gl_driver_selection_values=[]
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V com.lagradost.quicknovel.debug is not listed in per-application setting
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V ANGLE allowlist from config:
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V com.lagradost.quicknovel.debug is not listed in ANGLE allowlist or settings, returning default
+
+2026-12-07 20:59:06 18555-18555 GraphicsEnvironment V Neither updatable production driver nor prerelease driver is supported.
+
+2026-12-07 20:59:06 18555-18555 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:-1
+
+2026-12-07 20:59:06 18555-18555 OplusGraphicsEvent D OplusGraphicsEventListener create now!
+
+2026-12-07 20:59:06 18555-18555 OplusGraphicsEvent D addEventListener success!
+
+2026-12-07 20:59:06 18555-18555 [UAH_CLIENT] E uahInit enter
+
+2026-12-07 20:59:06 18555-18555 uicknovel.debug W AIBinder_linkToDeath is being called with a non-null cookie and no onUnlink callback set. This might not be intended. AIBinder_DeathRecipient_setOnUnlinked should be called first.
+
+2026-12-07 20:59:06 18555-18555 [UAH_CLIENT] I UahGetFeatureStatus enter
+
+2026-12-07 20:59:06 18555-18555 nativeloader D Load libpowerhalwrap_jni.so using system ns (caller=/system_ext/framework/mediatek-framework.jar): ok
+
+2026-12-07 20:59:06 18555-18555 PowerHalWrapper I PowerHalWrapper.getInstance
+
+2026-12-07 20:59:06 18555-18555 PowerHalWrapper I PowerHalWrapper.getInstance
+
+2026-12-07 20:59:06 18555-18555 M-ProMotion I M-ProMotion is disabled
+
+2026-12-07 20:59:06 18555-18555 HWUI I SupportApps size 0
+
+2026-12-07 20:59:06 18555-18555 ExtensionsLoader D createInstance(64bit) : createExtendedFactory
+
+2026-12-07 20:59:06 18555-18555 ExtensionsLoader D Opened libSchedAssistExtImpl.so
+
+2026-12-07 20:59:06 18555-18555 SchedAssist E open sharedFd failed with error=Permission denied
+
+2026-12-07 20:59:06 18555-18555 SchedAssist E open sharedFd failed with error=Permission denied
+
+2026-12-07 20:59:06 18555-18555 SchedAssist E open sharedFd failed with error=Permission denied
+
+2026-12-07 20:59:06 18555-18578 ExtensionsLoader D createInstance(64bit) : createExtendedFactory
+
+2026-12-07 20:59:06 18555-18578 ExtensionsLoader D Opened libSchedAssistExtImpl.so
+
+2026-12-07 20:59:06 18555-18578 DisplayManager I Choreographer implicitly registered for the refresh rate.
+
+2026-12-07 20:59:06 18555-18555 uicknovel.debug I AssetManager2(0xb400007b0b3f0a28) locale list changing from [] to [en-GB]
+
+2026-12-07 20:59:06 18555-18555 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 20:59:06 18555-18578 ExtensionsLoader D createInstance(64bit) : createExtendedFactory
+
+2026-12-07 20:59:06 18555-18578 ExtensionsLoader D Opened libeglextimpl.so
+
+2026-12-07 20:59:06 18555-18578 PreCache D [IPreCacheRus]loadRUSConfigs#102 failed to transact: -22 prc:com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:07 18555-18555 AppCompatDelegate D Checking for metadata for AppLocalesMetadataHolderService : Service not found
+
+2026-12-07 20:59:07 18555-18555 uicknovel.debug I AssetManager2(0xb400007aae5bf928) locale list changing from [] to [en-GB]
+
+2026-12-07 20:59:07 18555-18555 ashmem E Pinning is deprecated since Android Q. Please use trim or other methods.
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController E NoSuchMethodException
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController E NoSuchMethodException
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController E NoSuchMethodException
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController D initPredictiveBackConfig for com.lagradost.quicknovel.MainActivity@9f69902 initPredictiveBackConfig mShouldInterceptKeyEvent false
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:07 18555-18555 oplus.android.OplusFrameworkFactoryImpl I Unknow feature:IOplusTextViewRTLUtilForUG
+
+2026-12-07 20:59:07 18555-18555 OplusCustomizeRestrictionManager E sInstance is null, start a new sInstance
+
+2026-12-07 20:59:07 18555-18555 Quality I InflateViewInfo:276120923,FrameLayout
+
+2026-12-07 20:59:07 18555-18555 DesktopModeFlags D Toggle override initialized to: OVERRIDE_UNSET
+
+2026-12-07 20:59:07 18555-18555 uicknovel.debug I hiddenapi: Accessing hidden method Landroid/view/ViewGroup;->makeOptionalFitsSystemWindows()V (runtime_flags=0, domain=platform, api=unsupported) from Landroidx/appcompat/widget/ViewUtils; (domain=app, TargetSdkVersion=37) using reflection: allowed
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:07 18555-18555 ContentCaptureHelper I Setting logging level to OFF
+
+2026-12-07 20:59:07 18555-18555 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity} checkFinished=false 2
+
+2026-12-07 20:59:07 18555-18555 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D init sDebug to false, init sDebugIme to false, init sAlwaysOn to false
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D updateDebugToClass InputMethodManager.DEBUG = false
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D updateDebugToClass ImeFocusController.DEBUG = false
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D updateDebugToClass OnBackInvokedDispatcher.DEBUG = false
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D updateDebugToClass InsetsController.DEBUG = false
+
+2026-12-07 20:59:07 18555-18555 OplusInputMethodUtil D updateDebugToClass BaseInputConnection.DEBUG = false
+
+2026-12-07 20:59:07 18555-18575 PowerHalWrapper I PowerHalWrapper.getInstance
+
+2026-12-07 20:59:07 18555-18555 SurfaceFactory I [static] sSurfaceFactory = com.mediatek.view.impl.SurfaceFactoryImpl@146a193
+
+2026-12-07 20:59:07 18555-18555 WindowManager D Add to mViews: com.android.internal.policy.DecorView{6deb00b I.E...... R.....ID 0,0-0,0 alpha=1.0 viewInfo = }[MainActivity],pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:07 18555-18555 HWUI W Unknown dataspace 0
+
+2026-12-07 20:59:07 18555-18578 ExtensionsLoader D createInstance(64bit) : createExtendedFactory
+
+2026-12-07 20:59:07 18555-18578 ExtensionsLoader D Opened libhwuiextimpl.so
+
+2026-12-07 20:59:07 18555-18578 skia D setRusSupported enable 0
+
+2026-12-07 20:59:07 18555-18555 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@ec641e7
+
+2026-12-07 20:59:07 18555-18555 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 20:59:07 18555-18555 Choreographer I Skipped 84 frames!  The application may be doing too much work on its main thread.
+
+2026-12-07 20:59:07 18555-18555 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@ec641e7
+
+2026-12-07 20:59:07 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:08 18555-18555 uicknovel.debug I hiddenapi: Accessing hidden method Landroid/os/SystemProperties;->addChangeCallback(Ljava/lang/Runnable;)V (runtime_flags=0, domain=platform, api=unsupported) from Landroidx/compose/ui/platform/AndroidComposeView$Companion; (domain=app, TargetSdkVersion=37) using reflection: allowed
+
+2026-12-07 20:59:08 18555-18560 uicknovel.debug I Compiler allocated 7303KB to compile void android.view.ViewRootImpl.performTraversals()
+
+2026-12-07 20:59:08 18555-18555 CoilImgLoader D buildImageLoader: Setting COIL Image Loader.
+
+2026-12-07 20:59:08 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:08 18555-18605 skia D SkJpegCodec::onGetPixels + (736, 1308)
+
+2026-12-07 20:59:08 18555-18605 skia D SkJpegCodec::onGetPixels -
+
+2026-12-07 20:59:08 18555-18555 ViewRootImplExtImpl D wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=0, residentWS=false, scenario=0, bounds=Rect(0, 0 - 720, 1570), relayoutAsync=false, flags=0, newFlags=823132160, title=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity
+
+2026-12-07 20:59:08 18555-18555 VRI[MainActivity] D relayoutWindow result, sizeChanged:true, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(0, 0), mWidth:-1, mHeight:-1, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-07 20:59:08 18555-18555 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(0, 0), format:-1, blastBufferQueue:null
+
+2026-12-07 20:59:08 18555-18555 uicknovel.debug E [perfctl] 18555 18555 FPSGO ver:0
+
+2026-12-07 20:59:08 18555-18555 uicknovel.debug E [perfctl] 0 0 0 0
+
+2026-12-07 20:59:08 18555-18555 BufferQueueConsumer D [](id:487b00000000,api:0,p:-1,c:18555) connect: controlledByApp=false
+
+2026-12-07 20:59:08 18555-18555 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#0(BLAST Consumer)0](id:487b00000000,api:0,p:-1,c:18555) setMaxAcquiredBufferCount: 4
+
+2026-12-07 20:59:08 18555-18578 HWUI D createSurface new attribs array
+
+2026-12-07 20:59:08 18555-18578 libEGL D this is from skia gles
+
+2026-12-07 20:59:09 18555-18555 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0x8dfac63,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 20:59:09 18555-18578 GrallocExtra I gralloc_extra_query:is_SW3D 0
+
+2026-12-07 20:59:09 18555-18578 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#0](f:0,a:1) acquireNextBufferLocked size=720x1570 mFrameNumber=1 applyTransaction=true mTimestamp=3446243674559180(auto) mPendingTransactions.size=0 graphicBufferId=79693118177286 transform=0
+
+2026-12-07 20:59:09 18555-18578 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 20:59:09 18555-18578 ExtensionsLoader D createInstance(64bit) : createExtendedFactory
+
+2026-12-07 20:59:09 18555-18638 LibMBrainProxy D Init Paramters
+
+2026-12-07 20:59:09 18555-18578 ExtensionsLoader D Opened libSchedAssistExtImpl.so
+
+2026-12-07 20:59:09 18555-18638 ServiceManagerCppClient W Failed to get isDeclared for vendor.mediatek.hardware.mbrain.IMBrain/default: Status(-1, EX_SECURITY): 'SELinux denied for service.'
+
+2026-12-07 20:59:09 18555-18555 ViewExtract D [OplusViewExtractManager] OplusViewExtractManager init com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:09 18555-18555 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 20:59:09 18555-18555 Choreographer I Skipped 69 frames!  The application may be doing too much work on its main thread.
+
+2026-12-07 20:59:09 18555-18566 HWUI I Davey! duration=2588ms; Flags=1, FrameTimelineVsyncId=667151585, IntendedVsync=3446241088734193, Vsync=3446242486522921, InputEventId=0, HandleInputStart=3446242502767257, AnimationStart=3446242502779565, PerformTraversalsStart=3446242503068488, DrawStart=3446243580985949, FrameDeadline=3446241105334193, FrameStartTime=3446242501588718, FrameInterval=16640342, WorkloadTarget=16600000, SyncQueued=3446243637584795, SyncStart=3446243637702565, IssueDrawCommandsStart=3446243637914026, SwapBuffers=3446243671554565, FrameCompleted=3446243676913718, DequeueBufferDuration=82462, QueueBufferDuration=758770, GpuCompleted=3446243676913718, SwapBuffersCompleted=3446243676212180, DisplayPresentTime=0, CommandSubmissionCompleted=3446243671554565,
+
+2026-12-07 20:59:09 18555-18555 VRI[MainActivity] D onFocusEvent true
+
+2026-12-07 20:59:09 18555-18566 HWUI I Davey! duration=1560ms; Flags=0, FrameTimelineVsyncId=667151620, IntendedVsync=3446242520429001, Vsync=3446243670429024, InputEventId=0, HandleInputStart=3446243685724718, AnimationStart=3446243685725718, PerformTraversalsStart=3446243805610026, DrawStart=3446243805717026, FrameDeadline=3446243701227545, FrameStartTime=3446243684909026, FrameInterval=16666667, WorkloadTarget=16600000, SyncQueued=3446244072197026, SyncStart=3446244072294257, IssueDrawCommandsStart=3446244072432795, SwapBuffers=3446244077323872, FrameCompleted=3446244080763488, DequeueBufferDuration=23462, QueueBufferDuration=341308, GpuCompleted=3446244080763488, SwapBuffersCompleted=3446244078436795, DisplayPresentTime=0, CommandSubmissionCompleted=3446244077323872,
+
+2026-12-07 20:59:09 18555-18555 VRI[MainActivity] W handleResized, msg:, frameChanged:false, configChanged:false, displayChanged:false, attachedFrameChanged:false, compatScaleChanged:false, pendingDragResizing=false
+
+2026-12-07 20:59:09 18555-18555 DynamicFramerate [FRTCConfigManager] I initFrameRateConfig: 
+	levelsFor120hz: [120, 60]
+	thresholdsFor120hz: [200]
+	levelsFor90hz: [90]
+	thresholdsFor90hz: []
+
+2026-12-07 20:59:09 18555-18555 DynamicFramerate [FRTCConfigManager] I FRTCConfigManager: FRTC_CAPABILITY = 120, package name = com.lagradost.quicknovel.debug, WINDOW_ANIMATION_SPEED_RATE = 10, SCROLL_ANIMATION_SPEED_RATE = 20, PACKAGE_ENABLE = false
+
+2026-12-07 20:59:09 18555-18555 DynamicFramerate [DynamicFrameRateController] I init info: mPackageName = com.lagradost.quicknovel.debug, mIsEnabled = false
+
+2026-12-07 20:59:09 18555-18578 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=3 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 20:59:09 18555-18555 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 20:59:09 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:09 18555-18555 OplusInputMethodManagerInternal D get inputMethodManager extension: com.android.internal.view.IInputMethodManager$Stub$Proxy@727021b
+
+2026-12-07 20:59:09 18555-18555 OplusViewDragTouchViewHelper D dispatchTouchView action = 1
+
+2026-12-07 20:59:09 18555-18555 OplusViewDragTouchViewHelper D dispatchTouchView action = 1
+
+2026-12-07 20:59:09 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:10 18555-18571 OplusScrollToTopManager D com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity,This com.android.internal.policy.DecorView{6deb00b V.E...... R.....ID 0,0-720,1570 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+
+2026-12-07 20:59:11 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:11 18555-18555 uicknovel.debug I hiddenapi: Accessing hidden method Landroid/view/ViewTreeObserver;->dispatchOnScrollChanged()V (runtime_flags=0, domain=platform, api=unsupported) from Landroidx/compose/ui/platform/AndroidComposeView$Companion; (domain=app, TargetSdkVersion=37) using reflection: allowed
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I perfLockAcq is supported.
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369158, pid:18555
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369159, pid:18555
+
+2026-12-07 20:59:11 18555-18578 uicknovel.debug E legacy_receive_flag: 0
+
+2026-12-07 20:59:11 18555-18578 uicknovel.debug D /proc/perfmgr_sbe/sbe_ioctl not exists: No such file or directory
+
+2026-12-07 20:59:11 18555-18555 ScrollIdentify I on fling
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369160, pid:18555
+
+2026-12-07 20:59:11 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:11 18555-18578 QualityInfo I anim_jank|cost:8172243|action:8|scene:1000
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369165, pid:18555
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369165, pid:18555
+
+2026-12-07 20:59:11 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:11 18555-18673 PowerHalMgrImpl I hdl:4369166, pid:18555
+
+2026-12-07 20:59:12 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369170, pid:18555
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369172, pid:18555
+
+2026-12-07 20:59:12 18555-18555 ScrollIdentify I on fling
+
+2026-12-07 20:59:12 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369176, pid:18555
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369178, pid:18555
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369178, pid:18555
+
+2026-12-07 20:59:12 18555-18561 uicknovel.debug W Cleared Reference was only reachable from finalizer (only reported once)
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 20:59:12 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369179, pid:18555
+
+2026-12-07 20:59:12 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369183, pid:18555
+
+2026-12-07 20:59:12 18555-18673 PowerHalMgrImpl I hdl:4369183, pid:18555
+
+2026-12-07 20:59:13 18555-18555 ScrollIdentify I on fling
+
+2026-12-07 20:59:13 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:13 18555-18673 PowerHalMgrImpl I hdl:4369185, pid:18555
+
+2026-12-07 20:59:13 18555-18578 QualityInfo I anim_jank|cost:14152923|action:8|scene:1000
+
+2026-12-07 20:59:13 18555-18701 ProfileInstaller D Installing profile for com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:14 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:14 18555-18673 PowerHalMgrImpl I hdl:4369190, pid:18555
+
+2026-12-07 20:59:14 18555-18673 PowerHalMgrImpl I hdl:4369190, pid:18555
+
+2026-12-07 20:59:14 18555-18555 ScrollIdentify I on fling
+
+2026-12-07 20:59:14 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:14 18555-18673 PowerHalMgrImpl I hdl:4369191, pid:18555
+
+2026-12-07 20:59:15 18555-18578 QualityInfo I anim_jank|cost:144524923|action:8|scene:1000
+
+2026-12-07 20:59:16 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:16 18555-18673 PowerHalMgrImpl I hdl:4369197, pid:18555
+
+2026-12-07 20:59:16 18555-18673 PowerHalMgrImpl I hdl:4369198, pid:18555
+
+2026-12-07 20:59:16 18555-18555 ScrollIdentify I on fling
+
+2026-12-07 20:59:16 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:16 18555-18673 PowerHalMgrImpl I hdl:4369200, pid:18555
+
+2026-12-07 20:59:16 18555-18673 PowerHalMgrImpl I hdl:4369204, pid:18555
+
+2026-12-07 20:59:16 18555-18673 PowerHalMgrImpl I hdl:4369205, pid:18555
+
+2026-12-07 20:59:17 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:17 18555-18673 PowerHalMgrImpl I hdl:4369206, pid:18555
+
+2026-12-07 20:59:18 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:18 18555-18673 PowerHalMgrImpl I hdl:4369210, pid:18555
+
+2026-12-07 20:59:18 18555-18673 PowerHalMgrImpl I hdl:4369210, pid:18555
+
+2026-12-07 20:59:18 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:18 18555-18673 PowerHalMgrImpl I hdl:4369212, pid:18555
+
+2026-12-07 20:59:19 18555-18555 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 20:59:19 18555-18555 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 20:59:19 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:19 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:19 18555-18555 WindowManager D Add to mViews: com.android.internal.policy.DecorView{7d8be65 V.E...... R.....I. 0,0-0,0 alpha=1.0 viewInfo = }[MainActivity],pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 20:59:19 18555-18578 skia D setRusSupported enable 0
+
+2026-12-07 20:59:19 18555-18555 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@665f148
+
+2026-12-07 20:59:19 18555-18555 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@665f148
+
+2026-12-07 20:59:19 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:19 18555-18555 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9f69902 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 20:59:19 18555-18555 BufferQueueConsumer D [](id:487b00000001,api:0,p:-1,c:18555) connect: controlledByApp=false
+
+2026-12-07 20:59:19 18555-18555 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#1(BLAST Consumer)1](id:487b00000001,api:0,p:-1,c:18555) setMaxAcquiredBufferCount: 4
+
+2026-12-07 20:59:19 18555-18578 HWUI D createSurface new attribs array
+
+2026-12-07 20:59:19 18555-18578 libEGL D this is from skia gles
+
+2026-12-07 20:59:19 18555-18555 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0xa5094cf,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 20:59:19 18555-18578 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#1](f:0,a:1) acquireNextBufferLocked size=848x559 mFrameNumber=1 applyTransaction=true mTimestamp=3446254058303258(auto) mPendingTransactions.size=0 graphicBufferId=79693118177292 transform=0
+
+2026-12-07 20:59:19 18555-18578 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 20:59:19 18555-18555 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 20:59:19 18555-18555 VRI[MainActivity] D onFocusEvent false
+
+2026-12-07 20:59:19 18555-18555 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0xa5094cf,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 20:59:19 18555-18578 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 20:59:19 18555-18555 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 20:59:19 18555-18555 VRI[MainActivity] D onFocusEvent true
+
+2026-12-07 20:59:19 18555-18555 ImeTracker I com.lagradost.quicknovel.debug:4925bba3: onRequestHide at ORIGIN_CLIENT reason HIDE_WINDOW_LOST_FOCUS fromUser false
+
+2026-12-07 20:59:19 18555-18555 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-07 20:59:19 18555-18555 ImeTracker I com.lagradost.quicknovel.debug:4925bba3: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+
+2026-12-07 20:59:19 18555-18555 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-07 20:59:19 18555-18555 ImeTracker I com.lagradost.quicknovel.debug:3862634c: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+

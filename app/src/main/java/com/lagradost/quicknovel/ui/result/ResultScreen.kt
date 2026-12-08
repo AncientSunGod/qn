@@ -93,12 +93,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -115,12 +118,14 @@ import com.lagradost.cloudstream4.compose.ActionDialog
 import com.lagradost.cloudstream4.compose.BlackButton
 import com.lagradost.cloudstream4.compose.BlackTextField
 import com.lagradost.cloudstream4.compose.Colors
+import com.lagradost.cloudstream4.compose.PosterShape
 import com.lagradost.cloudstream4.compose.RoundedShape
 import com.lagradost.cloudstream4.compose.SinglePairSelectDialog
 import com.lagradost.cloudstream4.compose.SingleSelectDialog
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.compose.WhiteFilterChip
 import com.lagradost.cloudstream4.compose.circle
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.cloudstream4.compose.rounded
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import com.lagradost.quicknovel.APIRepository
@@ -619,7 +624,12 @@ object ResultScreen {
                                 interactionSource = posterInteractionSource,
                                 indication = ripple()
                             )
-                            .rounded(),
+                            .clip(PosterShape())
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                shape = PosterShape()
+                            ),
                         model = response.imageRequest(),
                         contentDescription = stringResource(R.string.poster_descript),
                     )
@@ -633,7 +643,10 @@ object ResultScreen {
                             text = response.name,
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 44.dp),
                         )
                         Text(
                             text = (response.author?.let { "$it · " } ?: "") + response.apiName,
@@ -677,19 +690,87 @@ object ResultScreen {
                 }
             }
 
+            val copyContext = LocalContext.current
+            val haptic = LocalHapticFeedback.current
             LazyColumn(modifier = Modifier.fillMaxSize(), state = outerListState) {
                 item(key = "top spacer") {
-                    Spacer(
+                    Box(
                         Modifier
                             .height(170.dp + padding.calculateTopPadding())
                             .fillMaxWidth()
-                            .clickable(
-                                interactionSource = posterInteractionSource,
-                                indication = null,
-                                onClick = {
-                                    isPosterShown.value = !isPosterShown.value
-                                })
-                    )
+                    ) {
+                        Box(
+                            Modifier
+                                .width(124.dp)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = posterInteractionSource,
+                                    indication = null,
+                                    onClick = {
+                                        isPosterShown.value = !isPosterShown.value
+                                    }
+                                )
+                        )
+                        // Interactive title + copy button layer sitting inside the LazyColumn item so
+                        // taps and long-presses are never swallowed behind the scrolling container.
+                        if (response.name.isNotBlank()) {
+                            val headerFade = (1.0f - scrollAlpha.value * 0.5f).coerceIn(0f, 1f)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 124.dp,
+                                        top = padding.calculateTopPadding() + 4.dp,
+                                        end = 6.dp,
+                                    )
+                                    .graphicsLayer { alpha = headerFade },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(end = 44.dp)
+                                        .height(54.dp)
+                                        .combinedClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                com.lagradost.quicknovel.util.UIHelper.copyNovelTitle(
+                                                    copyContext,
+                                                    response.name,
+                                                )
+                                            },
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                com.lagradost.quicknovel.util.UIHelper.copyNovelTitle(
+                                                    copyContext,
+                                                    response.name,
+                                                )
+                                            },
+                                        )
+                                )
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        com.lagradost.quicknovel.util.UIHelper.copyNovelTitle(
+                                            copyContext,
+                                            response.name,
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(44.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_baseline_content_copy_24),
+                                        contentDescription = stringResource(R.string.copy_novel_name),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
                 item(key = "bookmark holder") {
                     Column(
@@ -708,12 +789,13 @@ object ResultScreen {
                                 .padding(MaterialTheme.padding.extraSmall)
                                 .fillMaxWidth()
                                 .height(75.dp)
-                                .clip(RoundedCornerShape(MaterialTheme.padding.medium))
-                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .liquidGlass(shape = RoundedCornerShape(18.dp))
                         ) {
+                            val isBookmarked = state.bookmark != ReadType.NONE
                             TextIcon(
-                                stringResource(if (state.bookmark == ReadType.NONE) R.string.bookmark else state.bookmark.stringRes),
-                                icon = if (state.bookmark == ReadType.NONE) R.drawable.ic_baseline_add_24 else R.drawable.ic_baseline_bookmark_24,
+                                text = stringResource(if (!isBookmarked) R.string.bookmark else state.bookmark.stringRes),
+                                icon = if (!isBookmarked) R.drawable.ic_baseline_add_24 else R.drawable.ic_baseline_bookmark_24,
+                                tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
                             ) {
                                 onAction(ResultPageAction.OpenBookmark)
                             }
@@ -827,7 +909,7 @@ object ResultScreen {
                                 isPosterShown.value = !isPosterShown.value
                             })
                         .alpha(animatedAlpha),
-                    model = response.imageRequest(),
+                    model = response.fullImageRequest(),
                     contentDescription = stringResource(R.string.poster_descript),
                 )
             }
@@ -843,6 +925,7 @@ object ResultScreen {
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(16.dp),
+            shape = RoundedCornerShape(18.dp),
             onClick = {
                 onAction(
                     ResultPageAction.ResultAction(
@@ -850,15 +933,14 @@ object ResultScreen {
                     )
                 )
             },
-            // Elevation actually changes the color, because who wanted a sane framework
             elevation = FloatingActionButtonDefaults.elevation(
-                defaultElevation = 0.dp,
-                pressedElevation = 0.dp,
-                focusedElevation = 0.dp,
-                hoveredElevation = 0.dp
+                defaultElevation = 3.dp,
+                pressedElevation = 6.dp,
+                focusedElevation = 4.dp,
+                hoveredElevation = 4.dp
             ),
-            containerColor = MaterialTheme.colorScheme.onBackground,
-            contentColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             text = {
                 Text(stringResource(R.string.stream_read))
             },
@@ -925,7 +1007,7 @@ object ResultScreen {
                     )
                 }
             },
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
             placeholder = stringResource(R.string.search_chapters_hint)
         )
     }
@@ -1121,10 +1203,12 @@ object ResultScreen {
                     )
                     .padding(MaterialTheme.padding.small)
             ) {
-                AnimatedVisibility(response.chaptersRead?.get(chapter.index) == true) {
+                val isRead = response.chaptersRead?.get(chapter.index) == true
+                AnimatedVisibility(isRead) {
                     Icon(
                         painter = painterResource(R.drawable.check_24px),
-                        contentDescription = stringResource(R.string.has_read)
+                        contentDescription = stringResource(R.string.has_read),
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -1137,6 +1221,8 @@ object ResultScreen {
                     Text(
                         text = chapter.name,
                         style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isRead) FontWeight.Normal else FontWeight.Medium,
+                        color = LocalContentColor.current.copy(alpha = if (isRead) 0.62f else 1.0f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1144,7 +1230,7 @@ object ResultScreen {
                         Text(
                             text = chapter.dateOfRelease,
                             style = MaterialTheme.typography.bodySmall,
-                            color = LocalContentColor.current.copy(alpha = 0.7f)
+                            color = LocalContentColor.current.copy(alpha = if (isRead) 0.50f else 0.70f)
                         )
                     }
                 }
@@ -1495,9 +1581,10 @@ object ResultScreen {
             item(key = "infobar") {
                 Row(
                     modifier = Modifier
-                        .padding(5.dp)
+                        .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small)
                         .fillMaxWidth()
-                        .height(60.dp)
+                        .height(64.dp)
+                        .liquidGlass(shape = RoundedCornerShape(16.dp))
                 ) {
                     TextInfo(
                         response.loadData?.views?.let(::humanReadableByteCountSI)
@@ -1527,7 +1614,7 @@ object ResultScreen {
                         .height(1.dp)
                         .padding(horizontal = MaterialTheme.padding.medium)
                         .fillMaxWidth()
-                        .background(color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
+                        .background(color = MaterialTheme.colorScheme.outlineVariant)
                 )
             }
 
@@ -2267,7 +2354,11 @@ object ResultScreen {
                 .weight(1.0f)
                 .fillMaxHeight()
         ) {
-            Text(text = text, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
             Text(
                 text = subText,
                 style = MaterialTheme.typography.bodySmall,
@@ -2278,7 +2369,12 @@ object ResultScreen {
     }
 
     @Composable
-    fun RowScope.TextIcon(text: String, icon: Int, onClick: () -> Unit) {
+    fun RowScope.TextIcon(
+        text: String,
+        icon: Int,
+        tint: Color = LocalContentColor.current,
+        onClick: () -> Unit
+    ) {
         val interactionSource = remember { MutableInteractionSource() }
         Column(
             verticalArrangement = Arrangement.Center,
@@ -2286,17 +2382,21 @@ object ResultScreen {
             modifier = Modifier
                 .weight(1.0f)
                 .fillMaxHeight()
+                .clip(RoundedCornerShape(14.dp))
                 .clickable(interactionSource = interactionSource, onClick = onClick)
-                .circle()
         ) {
             Text(
                 text = text,
+                color = tint,
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(MaterialTheme.padding.extraSmall),
                 textAlign = TextAlign.Center
             )
             Icon(
-                painter = painterResource(icon), contentDescription = text
+                painter = painterResource(icon),
+                contentDescription = text,
+                tint = tint,
             )
         }
     }

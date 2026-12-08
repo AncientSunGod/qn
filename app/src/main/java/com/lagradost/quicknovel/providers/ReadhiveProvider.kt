@@ -87,14 +87,25 @@ object ReadhiveProvider : MainAPI() {
 
         val title = infoDiv.selectFirst("h1")?.text() ?: throw Exception("Title not found")
 
-        val chapters = document.select(
+        val primaryChapterNodes = document.select(
             "section.relative.grid.grid-cols-1.lg\\:grid-areas-series__body.lg\\:grid-cols-series.gap-x-4.px-4.py-2.sm\\:px-8 > div.lg\\:grid-in-content.mt-4 > div:nth-child(1) > div:nth-child(3) > div > div > a"
-        ).mapNotNull { li ->
-            if (li.selectFirst("> span") != null) return@mapNotNull null
-            val name = li.selectFirst("div > div > span")?.text() ?: return@mapNotNull null
-            val url = li.attr("href") ?: return@mapNotNull null
-            newChapterData(name, url)
-        }.reversed()
+        )
+        val fallbackChapterNodes = if (primaryChapterNodes.isNotEmpty()) {
+            primaryChapterNodes
+        } else {
+            val cleanBase = fixUrl(url).trimEnd('/')
+            document.select("main a[href^='$cleanBase/'], main a[href*='/series/']")
+        }
+        val chapters = fallbackChapterNodes.mapNotNull { li ->
+            if (primaryChapterNodes.isNotEmpty() && li.selectFirst("> span") != null) return@mapNotNull null
+            val chName = li.selectFirst("div > div > span")?.text()?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: li.text().trim().takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val chUrl = li.attr("href").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            if (!chUrl.contains("/series/")) return@mapNotNull null
+            newChapterData(chName, chUrl)
+        }.distinctBy { it.url }.reversed()
 
         return newStreamResponse(title, fixUrl(url), chapters) {
             this.posterUrl = fixUrlNull(infoDiv.selectFirst("img.object-cover")?.attr("src"))
@@ -129,9 +140,9 @@ object ReadhiveProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val document = app.get(url).document
-        val reader =
-            document.selectFirst("main > div.justify-center.flex-grow.mx-auto.prose.md\\:max-w-4xl.lg\\:relative")
-                ?: return null
+        val reader = document.selectFirst(
+            "main > div.justify-center.flex-grow.mx-auto.prose.md\\:max-w-4xl.lg\\:relative, main div.prose, article.prose, div.prose"
+        ) ?: return null
         return reader.html()
     }
 

@@ -826,4 +826,340 @@ class ExtensionMainAPITest {
         }
     }
 
+    @Test
+    fun wtrLabBundleLoadsTargetChapterUrlAndApprovesTranslateHost() {
+        val source = javaClass.getResourceAsStream("/lnreader/wtrlab.js")!!
+            .bufferedReader()
+            .use { it.readText() }
+        val approved = ExtensionJsRuntime.approvedHostsForBundle("https://wtr-lab.com/", source)
+        assertTrue(approved.contains("wtr-lab.com"))
+        assertTrue(approved.contains("translate-pa.googleapis.com"))
+
+        val bundle = File.createTempFile("quicknovel-wtrlab-target-", ".js")
+        bundle.writeText(source)
+        val requestedUrls = mutableListOf<String>()
+        try {
+            val extension = InstalledExtension(
+                id = "WTRLAB",
+                name = "WTR-LAB",
+                site = "https://wtr-lab.com/",
+                version = "1.2.6",
+                language = "English",
+                url = "https://example.com/wtrlab.js",
+                repositoryUrl = "https://example.com/plugins.min.json",
+                bundlePath = bundle.absolutePath,
+            )
+            val api = ExtensionMainAPI(
+                extension = extension,
+                testRequestOverride = { url, method, _, body ->
+                    requestedUrls += "$method $url"
+                    when {
+                        url == "https://wtr-lab.com/api/reader/get" -> {
+                            assertTrue(body.orEmpty().contains("\"raw_id\":118188"))
+                            assertTrue(body.orEmpty().contains("\"chapter_no\":1"))
+                            ExtensionHttpClient.TextResponse(
+                                url,
+                                200,
+                                "application/json",
+                                """{"success":true,"chapter":{"title":"Chapter 1: Single Arrow"},"data":{"data":{"body":["First translated line.","Second translated line."]}}}""",
+                            )
+                        }
+                        url == "https://wtr-lab.com/api/auth/get-session" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "application/json", "{}")
+                        else -> throw AssertionError("Unexpected WTR-LAB request: $method $url")
+                    }
+                },
+            )
+
+            val targetUrl =
+                "https://wtr-lab.com/en/serie-118188/with-a-single-arrow-i-slayed-the-demonic-beast-my-strength-can-no-longer-be-concealed/chapter-1#qn_ext_path=en%2Fserie-118188%2Fwith-a-single-arrow-i-slayed-the-demonic-beast-my-strength-can-no-longer-be-concealed%2Fchapter-1"
+            val html = kotlinx.coroutines.runBlocking { api.loadHtml(targetUrl) }!!
+            assertTrue(html.contains("Chapter 1: Single Arrow"))
+            assertTrue(html.contains("First translated line."))
+            assertTrue(html.contains("Second translated line."))
+            assertTrue(requestedUrls.contains("POST https://wtr-lab.com/api/reader/get"))
+        } finally {
+            bundle.delete()
+        }
+    }
+
+    @Test
+    fun fenrirBundleLoadsTargetUrlsWithAndWithoutSeriesSegment() {
+        val source = javaClass.getResourceAsStream("/lnreader/fenrirrealm.js")!!
+            .bufferedReader()
+            .use { it.readText() }
+        val bundle = File.createTempFile("quicknovel-fenrir-target-", ".js")
+        bundle.writeText(source)
+        val requestedUrls = mutableListOf<String>()
+        try {
+            val extension = InstalledExtension(
+                id = "fenrir",
+                name = "Fenrir Realm",
+                site = "https://fenrirealm.com",
+                version = "1.1.5",
+                language = "English",
+                url = "https://example.com/fenrir.js",
+                repositoryUrl = "https://example.com/plugins.min.json",
+                bundlePath = bundle.absolutePath,
+            )
+            val api = ExtensionMainAPI(
+                extension = extension,
+                testRequestOverride = { url, method, _, _ ->
+                    requestedUrls += "$method $url"
+                    when (url) {
+                        "https://fenrirealm.com/api/read-token" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "application/json", """{"active":true,"token":"tok-123","expires_at":9999999999}""")
+                        "https://fenrirealm.com/api/new/v2/chapters/06973eae-7c27-49d6-b66f-18dd1360664c" ->
+                            ExtensionHttpClient.TextResponse(
+                                url,
+                                200,
+                                "application/json",
+                                """{"id":1,"content_format":"html","content":"<p>Genius Swordsman Chapter 1</p>"}""",
+                            )
+                        "https://fenrirealm.com/api/new/v2/chapters/057ba9ff-7671-412a-ae90-feb97135df08" ->
+                            ExtensionHttpClient.TextResponse(
+                                url,
+                                200,
+                                "application/json",
+                                """{"id":2,"content_format":"html","content":"<p>Patron of Villains Chapter 1</p>"}""",
+                            )
+                        else -> throw AssertionError("Unexpected Fenrir request: $method $url")
+                    }
+                },
+            )
+
+            val html1 = kotlinx.coroutines.runBlocking {
+                api.loadHtml("https://fenrirealm.com/genius-swordsman-of-the-mage-empire/1~~06973eae-7c27-49d6-b66f-18dd1360664c#qn")
+            }!!
+            assertTrue(html1.contains("Genius Swordsman Chapter 1"))
+
+            val html2 = kotlinx.coroutines.runBlocking {
+                api.loadHtml("https://fenrirealm.com/series/became-the-patron-of-villains/1~~057ba9ff-7671-412a-ae90-feb97135df08")
+            }!!
+            assertTrue(html2.contains("Patron of Villains Chapter 1"))
+        } finally {
+            bundle.delete()
+        }
+    }
+
+    @Test
+    fun runtimePropagatesCloudflareChallengeWithoutClassCastExceptionAcrossFetchHelpers() {
+        val bundle = File.createTempFile("quicknovel-cf-fetch-", ".js")
+        bundle.writeText(
+            """
+            var fetchLib = require("@libs/fetch");
+            module.exports = {
+              searchNovels: function() {
+                fetchLib.fetchText("https://example.com/search?q=test");
+                return [];
+              },
+              popularNovels: function() {
+                fetchLib.fetchApi("https://example.com/popular");
+                return [];
+              },
+              parseChapter: function() {
+                fetchLib.fetchFile("https://example.com/ch1");
+                return "";
+              }
+            };
+            """.trimIndent()
+        )
+        try {
+            val extension = InstalledExtension(
+                id = "cf-fetch-helpers",
+                name = "CF Fetch Helpers",
+                site = "https://example.com",
+                version = "1.0.0",
+                language = "English",
+                url = "https://example.com/cf-helpers.js",
+                repositoryUrl = "https://example.com/plugins.min.json",
+                bundlePath = bundle.absolutePath,
+            )
+            val api = ExtensionMainAPI(
+                extension = extension,
+                testRequestOverride = { url, _, _, _ ->
+                    throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                        url = url,
+                        host = "example.com",
+                        message = "Cloudflare challenge required",
+                    )
+                },
+            )
+
+            val searchFailure = runCatching { kotlinx.coroutines.runBlocking { api.search("test") } }.exceptionOrNull()
+            val popularFailure = runCatching { kotlinx.coroutines.runBlocking { api.loadMainPage(1, null, null, null) } }.exceptionOrNull()
+            val chapterFailure = runCatching { kotlinx.coroutines.runBlocking { api.loadHtml("https://example.com/ch1#qn_ext_path=ch1") } }.exceptionOrNull()
+
+            listOf(searchFailure, popularFailure, chapterFailure).forEach { failure ->
+                assertNotNull(failure)
+                assertTrue("Expected no ClassCastException, got ${failure!!::class.java}", failure !is ClassCastException)
+                val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(failure)
+                assertNotNull("Expected CloudflareChallengeException in cause chain of $failure", cf)
+                assertEquals("example.com", cf!!.host)
+            }
+        } finally {
+            bundle.delete()
+        }
+    }
+
+    @Test
+    fun providesPluginErrorAndConstantsModulesAndMapsChallengeErrors() {
+        val bundle = File.createTempFile("quicknovel-plugin-error-", ".js")
+        bundle.writeText(
+            """
+            var pluginError = require("@libs/pluginError");
+            var constants = require("@/types/constants");
+            var filters = require("@libs/filterInputs");
+            module.exports = {
+              searchNovels: function(mode) {
+                if (mode === "cf") {
+                  throw pluginError.createPluginError(pluginError.PluginError.Cloudflare);
+                }
+                if (mode === "captcha") {
+                  pluginError.assertNoChallenge("<html><title>Just a moment...</title></html>", "https://example.com/", "https://example.com/");
+                }
+                if (mode === "network") {
+                  pluginError.checkResponse({ ok: false, status: 500, url: "https://example.com/" });
+                }
+                var notFoundErr = null;
+                try {
+                  pluginError.checkResponse({ ok: false, status: 404, url: "https://example.com/n" }, { notFoundCode: pluginError.PluginError.NovelNotFound });
+                } catch (e) {
+                  notFoundErr = e;
+                }
+                return [{
+                  name: String(pluginError.isPluginError(notFoundErr)),
+                  path: notFoundErr.code,
+                  cover: constants.PluginError.Cloudflare,
+                  latestChapter: filters.FilterTypes.MultiText,
+                  summary: String(pluginError.isChallengeHtml("<title>One moment...</title>", "https://example.com", "https://example.com"))
+                }];
+              }
+            };
+            """.trimIndent()
+        )
+        try {
+            val extension = InstalledExtension(
+                id = "plugin-error-test",
+                name = "PluginError Test",
+                site = "https://example.com",
+                version = "1.0.0",
+                language = "English",
+                url = "https://example.com/plugin-error.js",
+                repositoryUrl = "https://example.com/plugins.min.json",
+                bundlePath = bundle.absolutePath,
+            )
+            val api = ExtensionMainAPI(extension)
+
+            val okItems = kotlinx.coroutines.runBlocking { api.search("ok") }!!
+            assertEquals(1, okItems.size)
+            assertEquals("true", okItems[0].name)
+
+            val cfFailure = runCatching { kotlinx.coroutines.runBlocking { api.search("cf") } }.exceptionOrNull()!!
+            assertNotNull(com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(cfFailure))
+
+            val captchaFailure = runCatching { kotlinx.coroutines.runBlocking { api.search("captcha") } }.exceptionOrNull()!!
+            assertNotNull(com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(captchaFailure))
+
+            val networkFailure = runCatching { kotlinx.coroutines.runBlocking { api.search("network") } }.exceptionOrNull()!!
+            assertEquals(null, com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(networkFailure))
+        } finally {
+            bundle.delete()
+        }
+    }
+
+    @Test
+    fun runsOfficialV3NovelPingBundleWithPluginErrorImportAcrossBrowseSearchLoadAndChapter() {
+        val source = javaClass.getResourceAsStream("/lnreader/official/novelping-v3.js")!!
+            .bufferedReader()
+            .use { it.readText() }
+        val bundle = File.createTempFile("quicknovel-official-novelping-v3-", ".js")
+        bundle.writeText(source)
+        val extension = InstalledExtension(
+            id = "novelping",
+            name = "Novel Ping",
+            site = "https://novelping.com/",
+            version = "2.4.0",
+            language = "English",
+            url = "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.js/src/plugins/english/NovelPing%5Breadnovelfull%5D.js",
+            repositoryUrl = "https://raw.githubusercontent.com/LNReader/lnreader-plugins/plugins/v3.0.0/.dist/plugins.min.json",
+            bundlePath = bundle.absolutePath,
+        )
+        val requestedUrls = mutableListOf<String>()
+        val listingHtml = """
+            <html><body>
+              <div class="archive">
+                <img src="/covers/ping.jpg" />
+                <h3><a href="/novel/ping-novel" title="Ping Novel">Ping Novel</a></h3>
+              </div>
+            </body></html>
+        """.trimIndent()
+        val novelHtml = """
+            <html><body>
+              <div class="books">
+                <img src="/covers/ping.jpg" title="Ping Novel" />
+              </div>
+              <div class="info">
+                <div>Author: Ping Author</div>
+                <div>Genre: Fantasy, Action</div>
+                <div>Status: Ongoing</div>
+              </div>
+              <div class="desc-text">Ping novel summary text.</div>
+              <div id="indexListPage" data-novel-id="555" data-total-chapters="2"></div>
+              <span class="disqus" data-disqus-identifier="ping-acode"></span>
+            </body></html>
+        """.trimIndent()
+        val archiveJson = """
+            {"success":true,"chapters":[
+              {"chapter_name":"Chapter 1","url":"/novel/ping-novel/chapter-1"},
+              {"chapter_name":"Chapter 2","url":"/novel/ping-novel/chapter-2"}
+            ]}
+        """.trimIndent()
+        val chapterHtml = """<html><body><div class="txt"><p>Official NovelPing v3 chapter text.</p></div></body></html>"""
+
+        try {
+            val api = ExtensionMainAPI(
+                extension = extension,
+                testRequestOverride = { url, method, _, _ ->
+                    requestedUrls += "$method $url"
+                    when (url) {
+                        "https://novelping.com/sort/popular?page=1" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "text/html", listingHtml)
+                        "https://novelping.com/search?keyword=ping&page=1" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "text/html", listingHtml)
+                        "https://novelping.com/search?keyword=ping&page=2" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "text/html", "<html><body></body></html>")
+                        "https://novelping.com/novel/ping-novel" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "text/html", novelHtml)
+                        "https://novelping.com/ajax/chapter-option" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "application/json", archiveJson)
+                        "https://novelping.com/novel/ping-novel/chapter-1" ->
+                            ExtensionHttpClient.TextResponse(url, 200, "text/html", chapterHtml)
+                        else -> throw AssertionError("Unexpected official NovelPing v3 request: $method $url")
+                    }
+                },
+            )
+
+            assertTrue(api.orderBys.isNotEmpty())
+            val popular = kotlinx.coroutines.runBlocking { api.loadMainPage(1, null, null, null) }
+            assertEquals("Ping Novel", popular.list.single().name)
+
+            val search = kotlinx.coroutines.runBlocking { api.search("ping") }!!
+            assertEquals("Ping Novel", search.single().name)
+
+            val loaded = kotlinx.coroutines.runBlocking { api.load(search.single().url) }
+                as com.lagradost.quicknovel.StreamResponse
+            assertEquals("Ping Novel", loaded.name)
+            assertEquals(2, loaded.data.size)
+            assertEquals("Chapter 1", loaded.data.first().name)
+
+            val html = kotlinx.coroutines.runBlocking { api.loadHtml(loaded.data.first().url) }
+            assertTrue(html.orEmpty().contains("Official NovelPing v3 chapter text."))
+            assertTrue(requestedUrls.contains("POST https://novelping.com/ajax/chapter-option"))
+        } finally {
+            bundle.delete()
+        }
+    }
+
 }
+

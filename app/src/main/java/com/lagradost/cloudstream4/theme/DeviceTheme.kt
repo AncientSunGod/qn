@@ -1,44 +1,38 @@
 package com.lagradost.cloudstream4.theme
 
+import android.content.Context
 import android.os.Build
+import androidx.annotation.ColorRes
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 
 object DeviceTheme {
+    private fun safeSystemColor(context: Context, @ColorRes resId: Int, fallback: Color): Color {
+        return runCatching { Color(ContextCompat.getColor(context, resId)) }.getOrDefault(fallback)
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     @Composable
     @ReadOnlyComposable
     private fun buildMonetScheme(): CloudStreamColorScheme {
-        return if (true) { // isSystemInDarkTheme() disabled until everything is Compose, as otherwise you get bugs
-            CloudStreamColorScheme(
-                background = colorResource(android.R.color.system_neutral1_900),
-                surfaceVariant = colorResource(android.R.color.system_neutral1_800),
-                surface = colorResource(android.R.color.system_neutral1_800),
-                surfaceContainer = colorResource(android.R.color.system_neutral1_800),
-                onBackground = colorResource(android.R.color.system_neutral1_100),
-                onSurfaceVariant = colorResource(android.R.color.system_neutral2_400),
-                icon = colorResource(android.R.color.system_neutral1_100),
-                primary = colorResource(android.R.color.system_accent1_200),
-                ongoing = CloudStreamPalette.Ongoing,
-                isLight = false,
-            )
-        } else {
-            CloudStreamColorScheme(
-                background = colorResource(android.R.color.system_neutral1_10),
-                surfaceVariant = colorResource(android.R.color.system_neutral1_100),
-                surface = colorResource(android.R.color.system_neutral1_100),
-                surfaceContainer = colorResource(android.R.color.system_neutral1_100),
-                onBackground = colorResource(android.R.color.system_neutral1_900),
-                onSurfaceVariant = colorResource(android.R.color.system_neutral2_600),
-                icon = colorResource(android.R.color.system_neutral1_900),
-                primary = colorResource(android.R.color.system_accent1_600),
-                ongoing = CloudStreamPalette.Ongoing,
-                isLight = true,
-            )
-        }
+        val context = LocalContext.current
+        val fallback = darkScheme()
+        return CloudStreamColorScheme(
+            background = safeSystemColor(context, android.R.color.system_neutral1_900, fallback.background),
+            surfaceVariant = safeSystemColor(context, android.R.color.system_neutral1_800, fallback.surfaceVariant),
+            surface = safeSystemColor(context, android.R.color.system_neutral1_800, fallback.surface),
+            surfaceContainer = safeSystemColor(context, android.R.color.system_neutral1_800, fallback.surfaceContainer),
+            onBackground = safeSystemColor(context, android.R.color.system_neutral1_100, fallback.onBackground),
+            onSurfaceVariant = safeSystemColor(context, android.R.color.system_neutral2_400, fallback.onSurfaceVariant),
+            icon = safeSystemColor(context, android.R.color.system_neutral1_100, fallback.icon),
+            primary = safeSystemColor(context, android.R.color.system_accent1_200, CloudStreamPrimaryColor.NORMAL.color),
+            ongoing = CloudStreamPalette.Ongoing,
+            isLight = false,
+        )
     }
 
     @Composable
@@ -55,7 +49,7 @@ object DeviceTheme {
     @ReadOnlyComposable
     fun resolveDynamicPrimaryColor(): Color {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            colorResource(android.R.color.system_accent1_200)
+            safeSystemColor(LocalContext.current, android.R.color.system_accent1_200, CloudStreamPrimaryColor.NORMAL.color)
         } else {
             CloudStreamPrimaryColor.NORMAL.color
         }
@@ -65,7 +59,7 @@ object DeviceTheme {
     @ReadOnlyComposable
     fun resolveDynamicSecondaryColor(): Color {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            colorResource(android.R.color.system_accent2_200)
+            safeSystemColor(LocalContext.current, android.R.color.system_accent2_200, CloudStreamPrimaryColor.NORMAL.color)
         } else {
             CloudStreamPrimaryColor.NORMAL.color
         }

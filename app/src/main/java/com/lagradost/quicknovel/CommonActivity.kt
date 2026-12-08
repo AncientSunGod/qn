@@ -104,22 +104,36 @@ object CommonActivity {
     }
 
     fun setLocale(context: Context?, languageCode: String?) {
-        if (context == null || languageCode == null) return
-        val locale = Locale(languageCode)
-        val resources: Resources = context.resources
-        val config = resources.configuration
-        Locale.setDefault(locale)
-        config.setLocale(locale)
+        if (context == null || languageCode.isNullOrBlank()) return
+        runCatching {
+            val locale = Locale(languageCode)
+            val resources: Resources = context.resources
+            val config = resources.configuration
+            Locale.setDefault(locale)
+            config.setLocale(locale)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
-            context.createConfigurationContext(config)
-        resources.updateConfiguration(config, resources.displayMetrics)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N)
+                context.createConfigurationContext(config)
+            @Suppress("DEPRECATION")
+            resources.updateConfiguration(config, resources.displayMetrics)
+        }.onFailure { logError(it) }
+    }
+
+    private fun android.content.SharedPreferences.getStringSafely(
+        key: String,
+        defaultValue: String? = null,
+    ): String? {
+        return try {
+            getString(key, defaultValue)
+        } catch (_: ClassCastException) {
+            defaultValue
+        }
     }
 
     fun Context?.updateLocale() {
         if (this == null) return
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
-        val localeCode = settingsManager.getString(this.getString(R.string.locale_key), null)
+        val localeCode = settingsManager.getStringSafely(this.getString(R.string.locale_key), null)
         setLocale(this, localeCode)
     }
 
@@ -128,7 +142,7 @@ object CommonActivity {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(act)
 
         val currentTheme =
-            when (settingsManager.getString(act.getString(R.string.theme_key), "AmoledLight")) {
+            when (settingsManager.getStringSafely(act.getString(R.string.theme_key), "AmoledLight")) {
                 "Black" -> R.style.AppTheme
                 "Light" -> R.style.LightMode
                 "Amoled" -> R.style.AmoledMode
@@ -139,7 +153,7 @@ object CommonActivity {
             }
 
         val currentOverlayTheme =
-            when (settingsManager.getString(act.getString(R.string.primary_color_key), "Normal")) {
+            when (settingsManager.getStringSafely(act.getString(R.string.primary_color_key), "Normal")) {
                 "Normal" -> R.style.OverlayPrimaryColorNormal
                 "CarnationPink" -> R.style.OverlayPrimaryColorCarnationPink
                 "DarkGreen" -> R.style.OverlayPrimaryColorDarkGreen
@@ -171,7 +185,9 @@ object CommonActivity {
         ) // THEME IS SET BEFORE VIEW IS CREATED TO APPLY THE THEME TO THE MAIN VIEW
 
 
-        act.window?.navigationBarColor =
-            act.colorFromAttribute(R.attr.primaryGrayBackground)
+        runCatching {
+            act.window?.navigationBarColor =
+                act.colorFromAttribute(R.attr.primaryGrayBackground)
+        }
     }
 }

@@ -18,11 +18,13 @@ import java.lang.ref.WeakReference
 class BaseApplication : Application(), SingletonImageLoader.Factory, Configuration.Provider  {
     override fun onCreate() {
         super.onCreate()
-        CrashLog.install(this)
+        appContext = applicationContext
+        runCatching { CrashLog.install(this) }
     }
 
     override fun attachBaseContext(base: Context?) {
         super.attachBaseContext(base)
+        appContext = base?.applicationContext ?: base
         context = base
     }
 
@@ -40,10 +42,15 @@ class BaseApplication : Application(), SingletonImageLoader.Factory, Configurati
         tailrec fun Context.getActivity(): Activity? = this as? Activity
             ?: (this as? ContextWrapper)?.baseContext?.getActivity()
 
+        @Volatile
+        private var appContext: Context? = null
         private var _context: WeakReference<Context>? = null
         var context
-            get() = _context?.get()
+            get() = _context?.get() ?: appContext
             set(value) {
+                if (value != null && appContext == null) {
+                    appContext = value.applicationContext ?: value
+                }
                 _context = WeakReference(value)
             }
 

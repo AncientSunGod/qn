@@ -598,7 +598,7 @@ object BookDownloader2Helper {
         fallbackUri: Uri?,
     ) {
         if (activity == null || data.data.isEmpty()) return
-        val sessionId = QuickStreamSessionStore.create(data)
+        val sessionId = QuickStreamSessionStore.create(data, activity)
         val intent = Intent(activity, ReadActivity2::class.java).apply {
             putExtra(QUICK_STREAM_SESSION_EXTRA, sessionId)
             if (fallbackUri != null) {
@@ -610,7 +610,7 @@ object BookDownloader2Helper {
         try {
             activity.startActivity(intent)
         } catch (error: Throwable) {
-            QuickStreamSessionStore.release(sessionId)
+            QuickStreamSessionStore.release(sessionId, activity)
             if (fallbackUri != null) {
                 openQuickStream(activity, fallbackUri)
             } else {
@@ -1024,20 +1024,17 @@ object NotificationHelper {
     private var hasCreatedNotChanel = false
 
     fun ComponentActivity.requestNotifications() {
-        // Ask for notification permissions on Android 13
+        // Ask for notification permissions on Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
                 this,
                 POST_NOTIFICATIONS
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            val requestPermissionLauncher = this.registerForActivityResult(
-                ActivityResultContracts.RequestPermission()
-            ) { isGranted: Boolean ->
-                println("Notification permission: $isGranted")
-            }
-            requestPermissionLauncher.launch(
-                POST_NOTIFICATIONS
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(POST_NOTIFICATIONS),
+                1001,
             )
         }
     }
@@ -1220,6 +1217,12 @@ object NotificationHelper {
 
         if (!hasCreatedNotChanel) {
             context.createNotificationChannel()
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.checkSelfPermission(context, POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
         }
 
         with(NotificationManagerCompat.from(context)) {

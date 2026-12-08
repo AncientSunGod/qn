@@ -257,4 +257,275 @@ class ProvidersCompatibilityTest {
         assertEquals("https://novelping.com/book/star-odyssey/chapter-1", chapters[0].url)
         assertEquals("Chapter 2", chapters[1].name)
     }
+
+    @Test
+    fun fenrirDecryptsFragmentedV2AesGcmPayloadWithVisitorIdAndTipTapContent() {
+        val chapterId = 9876L
+        val visitorId = "visitor-vid-99"
+        val headerB64 = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"vid":"$visitorId","cid":$chapterId}""".toByteArray(Charsets.UTF_8))
+        val readToken = "$headerB64.sigpart"
+
+        val tipTapPlaintext = """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Decrypted fragmented chapter."}]}]}"""
+        val contentKey = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$readToken:$visitorId:$chapterId:fr-content-v2".toByteArray(Charsets.UTF_8))
+        val iv = ByteArray(12) { (it + 7).toByte() }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(contentKey, "AES"), GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(tipTapPlaintext.toByteArray(Charsets.UTF_8))
+        val payloadB64 = Base64.getEncoder().encodeToString(iv + encrypted)
+
+        // Split into 4 fragments and shuffle using Fenrir's exact SHA-256 + xorshift permutation
+        val fragCount = 4
+        val chunkSize = (payloadB64.length + fragCount - 1) / fragCount
+        val originalChunks = payloadB64.chunked(chunkSize)
+        assertEquals(fragCount, originalChunks.size)
+
+        val fragDigest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$readToken:$visitorId:$chapterId:fr-frag-v2".toByteArray(Charsets.UTF_8))
+        val bb = java.nio.ByteBuffer.wrap(fragDigest, 0, 16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val state = longArrayOf(
+            bb.int.toLong() and 0xFFFFFFFFL,
+            bb.int.toLong() and 0xFFFFFFFFL,
+            bb.int.toLong() and 0xFFFFFFFFL,
+            bb.int.toLong() and 0xFFFFFFFFL,
+        )
+        fun nextUint(): Long {
+            var t = state[0]
+            t = (t xor ((t shl 11) and 0xFFFFFFFFL)) and 0xFFFFFFFFL
+            t = (t xor (t ushr 8)) and 0xFFFFFFFFL
+            val r = state[3]
+            state[0] = state[1]
+            state[1] = state[2]
+            state[2] = r
+            val a = (r xor (r ushr 19) xor t) and 0xFFFFFFFFL
+            state[3] = a
+            return a
+        }
+        val order = IntArray(fragCount) { it }
+        for (i in (fragCount - 1) downTo 1) {
+            val swapIdx = (nextUint() % (i + 1).toLong()).toInt()
+            val tmp = order[i]
+            order[i] = order[swapIdx]
+            order[swapIdx] = tmp
+        }
+        val shuffledFragments = Array(fragCount) { "" }
+        for (i in 0 until fragCount) {
+            shuffledFragments[i] = originalChunks[order[i]]
+        }
+
+        val jsonPayload = org.json.JSONObject()
+            .put("id", chapterId)
+            .put("content_format", "encrypted")
+            .put("content_scheme", "fragmented-v2")
+            .put("content", org.json.JSONArray(shuffledFragments.toList()))
+            .toString()
+
+        val rendered = parseFenrirApiChapterJson(jsonPayload, readToken)
+        assertEquals("<p>Decrypted fragmented chapter.</p>", rendered)
+    }
+
+    @Test
+    fun fenrirParsesDirectJsonArrayChaptersList() {
+        val rawArray = """
+            [
+              {
+                "id": 21,
+                "uuid": "direct-uuid-1",
+                "number": 1,
+                "slug": "chapter-1",
+                "title": "Direct Array Chapter",
+                "updated_at": "2026-02-20T10:00:00Z"
+              }
+            ]
+        """.trimIndent()
+        val chapters = parseFenrirChaptersJson(rawArray, "https://fenrirealm.com/series/direct-test")
+        assertEquals(1, chapters.size)
+        assertEquals("Chapter 1 - Direct Array Chapter", chapters[0].name)
+        assertEquals("https://fenrirealm.com/series/direct-test/chapter-1~~direct-uuid-1", chapters[0].url)
+    }
+
+    @Test
+    fun wtrLabResolvesGlossaryMarkersAndTranslatesOnlySignificantCjkContent() {
+        assertEquals(
+            "The Jade Emperor greeted Heavenly Dao.",
+            resolveWtrLabGlossaryTerms("The ※0⛬ greeted ※1⛬.", listOf("Jade Emperor", "Heavenly Dao")),
+        )
+        assertTrue(containsSignificantCjk(listOf("第一章 天道酬勤，修行之路漫漫。")))
+        assertFalse(containsSignificantCjk(listOf("Chapter 1: Normal English prose without Chinese characters.")))
+
+        var translatorCalls = 0
+        val englishResult = kotlinx.coroutines.runBlocking {
+            WtrLabProvider.translateRawParagraphsIfNeeded(
+                paragraphs = listOf("The ※0⛬ walked forward."),
+                glossaryTerms = listOf("Azure Dragon"),
+                translator = { list, _, _, _ ->
+                    translatorCalls++
+                    list
+                },
+            )
+        }
+        assertEquals(0, translatorCalls)
+        assertEquals(listOf("The Azure Dragon walked forward."), englishResult)
+
+        val cjkResult = kotlinx.coroutines.runBlocking {
+            WtrLabProvider.translateRawParagraphsIfNeeded(
+                paragraphs = listOf("林风看着远方的山峰，心中默念着※0⛬的口诀。"),
+                glossaryTerms = listOf("Azure Dragon"),
+                translator = { list, _, _, _ ->
+                    translatorCalls++
+                    assertEquals(1, list.size)
+                    assertTrue(list[0].contains("Azure Dragon"))
+                    listOf("Lin Feng looked at the distant mountain and recited Azure Dragon.")
+                },
+            )
+        }
+        assertEquals(1, translatorCalls)
+        assertEquals(listOf("Lin Feng looked at the distant mountain and recited Azure Dragon."), cjkResult)
+    }
+
+    @Test
+    fun wtrLabParsesNextDataSeriesPayload() {
+        val doc = Jsoup.parse(
+            """
+            <html><body>
+              <script id="__NEXT_DATA__" type="application/json">
+                {
+                  "props": {
+                    "pageProps": {
+                      "series": [
+                        {
+                          "raw_id": 4567,
+                          "slug": "shadow-slave",
+                          "data": {
+                            "title": "Shadow Slave",
+                            "image": "/covers/shadow-slave.jpg"
+                          }
+                        },
+                        {
+                          "slug": "direct-slug",
+                          "url": "/en/serie-999/direct-slug",
+                          "title": "Direct Entry",
+                          "image": "//cdn.example.com/direct.png"
+                        }
+                      ]
+                    }
+                  }
+                }
+              </script>
+            </body></html>
+            """.trimIndent()
+        )
+        val results = parseWtrLabNextDataSeries(doc, "https://wtr-lab.com")
+        assertEquals(2, results.size)
+        assertEquals("Shadow Slave", results[0].name)
+        assertEquals("https://wtr-lab.com/en/serie-4567/shadow-slave", results[0].url)
+        assertEquals("https://wtr-lab.com/covers/shadow-slave.jpg", results[0].posterUrl)
+        assertEquals("Direct Entry", results[1].name)
+        assertEquals("https://wtr-lab.com/en/serie-999/direct-slug", results[1].url)
+        assertEquals("https://cdn.example.com/direct.png", results[1].posterUrl)
+    }
+
+    @Test
+    fun fenrirAvoidsDuplicateGroupSlugPrefix() {
+        val rawEnvelope = """
+            {
+              "data": [
+                {
+                  "id": 42,
+                  "uuid": "dup-guard-1",
+                  "number": 3,
+                  "slug": "vol-1/chapter-3",
+                  "title": "No Double Prefix",
+                  "group": {"slug": "vol-1"}
+                }
+              ]
+            }
+        """.trimIndent()
+        val chapters = parseFenrirChaptersJson(rawEnvelope, "https://fenrirealm.com/series/test-series")
+        assertEquals(1, chapters.size)
+        assertEquals(
+            "https://fenrirealm.com/series/test-series/vol-1/chapter-3~~dup-guard-1",
+            chapters[0].url,
+        )
+    }
+
+    @Test
+    fun freeWebNovelChallengeDetectsCloudflareAndAllowsNormalHtml() {
+        val helper = object : FreewebnovelAPI() {
+            fun verifyChallenge(status: Int, body: String, url: String) =
+                checkFreeWebNovelChallenge(status, body, url)
+        }
+        helper.verifyChallenge(200, "<html><body><div class='txt'>Hello</div></body></html>", "https://freewebnovel.com/novel/test")
+
+        var caught: com.lagradost.quicknovel.network.CloudflareChallengeException? = null
+        try {
+            helper.verifyChallenge(
+                403,
+                "<html><title>Just a moment...</title></html>",
+                "https://freewebnovel.com/search",
+            )
+        } catch (e: com.lagradost.quicknovel.network.CloudflareChallengeException) {
+            caught = e
+        }
+        assertNotNull(caught)
+        assertEquals("freewebnovel.com", caught!!.host)
+    }
+
+    @Test
+    fun fenrirHandlesTargetUrlsWithAndWithoutSeriesAndHashFragment() {
+        val noSeriesWithHash =
+            "https://fenrirealm.com/genius-swordsman-of-the-mage-empire/1~~06973eae-7c27-49d6-b66f-18dd1360664c#qn"
+        val withSeries =
+            "https://fenrirealm.com/series/became-the-patron-of-villains/1~~057ba9ff-7671-412a-ae90-feb97135df08"
+
+        FenrirRealProvider.run {
+            assertEquals("genius-swordsman-of-the-mage-empire", noSeriesWithHash.getSlugFromUrl())
+            assertEquals("became-the-patron-of-villains", withSeries.getSlugFromUrl())
+        }
+
+        val uuidPattern = Regex("""~~([A-Za-z0-9-]+)$""")
+        assertEquals(
+            "06973eae-7c27-49d6-b66f-18dd1360664c",
+            uuidPattern.find(noSeriesWithHash.substringBefore("?").substringBefore("#").trimEnd('/'))?.groupValues?.getOrNull(1),
+        )
+        assertEquals(
+            "057ba9ff-7671-412a-ae90-feb97135df08",
+            uuidPattern.find(withSeries.substringBefore("?").substringBefore("#").trimEnd('/'))?.groupValues?.getOrNull(1),
+        )
+    }
+
+    @Test
+    fun ttsHelperCleanerModeStripsAdsAndPromoClutterWhilePreservingStory() {
+        val rawHtml = """
+            <div>
+              <div class="advertisement">Buy now</div>
+              <p>Next Chapter</p>
+              <p>If you find any errors, please report them.</p>
+              <p>Support us on Patreon!</p>
+              <p>The hero drew his blade and stepped into the mist.</p>
+            </div>
+        """.trimIndent()
+
+        val cleaned = com.lagradost.quicknovel.TTSHelper.preParseHtml(
+            text = rawHtml,
+            authorNotes = false,
+            cleanerMode = true,
+        )
+        assertTrue(cleaned.contains("The hero drew his blade and stepped into the mist."))
+        assertFalse(cleaned.contains("Buy now"))
+        assertFalse(cleaned.contains("Next Chapter"))
+        assertFalse(cleaned.contains("If you find any errors"))
+        assertFalse(cleaned.contains("Support us on Patreon"))
+
+        val uncleaned = com.lagradost.quicknovel.TTSHelper.preParseHtml(
+            text = rawHtml,
+            authorNotes = false,
+            cleanerMode = false,
+        )
+        assertTrue(uncleaned.contains("The hero drew his blade and stepped into the mist."))
+        assertTrue(uncleaned.contains("Buy now"))
+        assertTrue(uncleaned.contains("Next Chapter"))
+    }
 }
+

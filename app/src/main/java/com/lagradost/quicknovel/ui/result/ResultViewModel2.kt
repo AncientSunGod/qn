@@ -53,11 +53,15 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.PersistentSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.BitSet
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeoutException
 
 @Immutable
 data class ResultState(
@@ -229,9 +233,11 @@ class ResultViewModel2(
         }
     }
 
+    private var loadJob: Job? = null
+
     init {
         if (loadData) {
-            viewModelScope.launch {
+            loadJob = viewModelScope.launch {
                 initLoad()
             }
         }
@@ -245,7 +251,15 @@ class ResultViewModel2(
     }
 
     suspend fun initLoad() = withContext(Dispatchers.IO) {
-        api?.loadResult(url)?.onFailure { error ->
+        val result = try {
+            withTimeout(22_000L) {
+                api?.loadResult(url)
+            }
+        } catch (_: TimeoutCancellationException) {
+            Result.failure(TimeoutException("Loading timed out. Tap Retry to try again."))
+        }
+        result?.onFailure { error ->
+            if (error is CancellationException) return@onFailure
             updateState { copy(responseError = error, loadingResponse = false) }
         }?.onSuccess { value ->
             val id =
@@ -449,9 +463,10 @@ class ResultViewModel2(
             }
 
             ResultPageAction.Reload -> {
-                viewModelScope.launch {
+                loadJob?.cancel()
+                loadJob = viewModelScope.launch {
                     updateState {
-                        copy(loadingResponse = true)
+                        copy(loadingResponse = true, responseError = null)
                     }
                     initLoad()
                 }

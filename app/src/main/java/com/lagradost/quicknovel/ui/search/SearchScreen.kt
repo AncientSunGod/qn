@@ -28,6 +28,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,7 +41,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream4.compose.MultiSelectDialog
 import com.lagradost.cloudstream4.compose.Screen
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.cloudstream4.compose.rounded
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.state.ObserveEffect
@@ -69,6 +75,7 @@ import com.lagradost.quicknovel.MainActivity.Companion.navigate
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.compose.BaseSearchBar
 import com.lagradost.quicknovel.compose.isLandscape
+import com.lagradost.quicknovel.network.CloudflareChallengeManager
 import com.lagradost.quicknovel.ui.common.SearchResponseAction
 import com.lagradost.quicknovel.ui.common.SearchResponseItem
 import com.lagradost.quicknovel.ui.mainpage.MainPageFragment
@@ -84,8 +91,6 @@ object SearchScreen : Screen {
     @Composable
     override fun Content() {
         val viewModel = viewModel<HomeViewModel2>()
-        //val viewModel: HomeViewModel2 =
-        //     viewModel(factory = HomeViewModel2.provideFactory(store.searchProvidersList()))
         val state by viewModel.state.collectAsStateWithLifecycle()
 
         val store = rememberAppSettings()
@@ -93,10 +98,7 @@ object SearchScreen : Screen {
         val extensionRevision by com.lagradost.quicknovel.extensions.ExtensionProviderRegistry.revision
             .collectAsStateWithLifecycle()
 
-        // The provider picker reads SharedPreferences through AndroidPreferenceStore.
-        // Reconcile that preference set whenever an extension is installed/removed so
-        // newly installed providers and their language are enabled in the live Search UI,
-        // not only in the legacy APIRepository snapshot created at app startup.
+        // Reconcile extension provider preferences only when extensions change.
         LaunchedEffect(extensionRevision) {
             context.getApiSettings()
             viewModel.onAction(HomeAction.RefreshApis)
@@ -104,13 +106,11 @@ object SearchScreen : Screen {
 
         val selectionState by store.provider.searchProvidersList.collectAsState()
         LaunchedEffect(selectionState) {
-            viewModel.onAction(HomeAction.RefreshApis)
             viewModel.onAction(HomeAction.ConfigureApisNames(selectionState.toPersistentSet()))
         }
 
         val selectionLangState by store.provider.searchLangList.collectAsState()
         LaunchedEffect(selectionLangState) {
-            viewModel.onAction(HomeAction.RefreshApis)
             viewModel.onAction(HomeAction.ConfigureApisLanguages(selectionLangState.toPersistentSet()))
         }
 
@@ -138,6 +138,7 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
 
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior(snapAnimationSpec = null)
     val listState = rememberLazyGridState()
+    var lastQuery by rememberSaveable { mutableStateOf("") }
 
 
     val searchAction = remember<(SearchResponseAction) -> Unit>(action) {
@@ -155,7 +156,10 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
         SearchResponseDialog(state.openRow, action = searchAction, dismiss = dismissAction)
     }
 
+    val hasWallpaper = com.lagradost.cloudstream4.compose.LocalGlassStyle.current.hasWallpaper
     Scaffold(
+        containerColor = if (hasWallpaper) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             BaseSearchBar(
                 content = {
@@ -164,7 +168,11 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                 onQueryChange = { _ ->
                 },
                 onSearch = { query ->
-                    action(HomeAction.Search(query))
+                    val trimmed = query.trim()
+                    if (trimmed.isNotBlank()) {
+                        lastQuery = trimmed
+                        action(HomeAction.Search(trimmed))
+                    }
                 },
                 trailingIcon = {
                     if (state.isLoading && state.isQueryOpen) {
@@ -220,7 +228,10 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
-                        modifier = Modifier.padding(24.dp),
+                        modifier = Modifier
+                            .padding(24.dp)
+                            .liquidGlass(shape = RoundedCornerShape(22.dp))
+                            .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -228,12 +239,12 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                             painter = painterResource(R.drawable.search_icon),
                             contentDescription = null,
                             modifier = Modifier.size(44.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                         )
                         Text(
                             text = "No results found across selected sources.",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -248,9 +259,18 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                             end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
                             top = innerPadding.calculateTopPadding()
                         ),
+                    contentPadding = PaddingValues(bottom = 104.dp),
                 ) {
                     items(state.searchRows, key = { item -> item.name }) { row ->
-                        SearchRow(row, action)
+                        SearchRow(
+                            row = row,
+                            action = action,
+                            onRetrySearch = {
+                                if (lastQuery.isNotBlank()) {
+                                    action(HomeAction.Search(lastQuery))
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -266,7 +286,7 @@ fun SearchScreen(state: HomeViewModelState, action: (HomeAction) -> Unit) {
                         end = innerPadding.calculateEndPadding(LocalLayoutDirection.current),
                         top = innerPadding.calculateTopPadding()
                     ),
-                contentPadding = PaddingValues(8.dp),
+                contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 104.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -326,13 +346,11 @@ fun MainAPIItem(
     modifier: Modifier = Modifier,
     action: (HomeAction) -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp,
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(108.dp)
+            .liquidGlass(shape = RoundedCornerShape(18.dp))
             .clickable(onClick = {
                 action(HomeAction.Open(api))
             }),
@@ -344,19 +362,15 @@ fun MainAPIItem(
                 .fillMaxSize()
                 .padding(horizontal = 8.dp, vertical = 10.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colorResource(api.iconBackgroundId)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(api.iconId ?: R.drawable.extension_24px),
-                    contentDescription = api.name,
-                    modifier = Modifier.size(30.dp),
-                )
-            }
+            com.lagradost.quicknovel.ui.common.ProviderIcon(
+                iconId = api.iconId,
+                iconUrl = api.iconUrl,
+                iconBackgroundId = api.iconBackgroundId,
+                contentDescription = api.name,
+                containerSize = 42.dp,
+                iconSize = 30.dp,
+                cornerRadius = 12.dp,
+            )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = api.name,
@@ -381,12 +395,17 @@ private fun SettingsScreenPreview() {
 @Composable
 private fun SearchRow(
     row: SearchRow,
-    action: (HomeAction) -> Unit
+    action: (HomeAction) -> Unit,
+    onRetrySearch: () -> Unit,
 ) {
+    val context = LocalContext.current
     val searchAction = remember<(SearchResponseAction) -> Unit>(action) {
         { item ->
             action(HomeAction.ResultAction(item))
         }
+    }
+    val cfChallenge = remember(row.error) {
+        row.error?.let { CloudflareChallengeManager.findCloudflareChallenge(it) }
     }
 
     Column {
@@ -399,30 +418,114 @@ private fun SearchRow(
                 .clickable(onClick = {
                     action(HomeAction.OpenRow(row))
                 })
+                .padding(horizontal = 12.dp)
         ) {
-            Text(
-                row.name,
-                modifier = Modifier.padding(10.dp),
-                color = MaterialTheme.colorScheme.onBackground,
-                fontSize = 20.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Text(
+                    row.name,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 19.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val badgeBg = if (row.error != null) {
+                    MaterialTheme.colorScheme.errorContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                }
+                val badgeFg = if (row.error != null) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeBg)
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = if (row.error != null) "!" else row.items.size.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeFg,
+                    )
+                }
+            }
             Icon(
-                modifier = Modifier.padding(10.dp),
                 painter = painterResource(R.drawable.ic_baseline_arrow_forward_24),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp)
-        ) {
-            items(items = row.items, key = { item -> item.randomUuid }) { response ->
-                SearchResponseItem(
-                    response = response,
-                    action = searchAction,
-                    modifier = Modifier.width(120.dp)
+        if (row.error != null) {
+            val cfTitleText = if (cfChallenge != null) {
+                stringResource(R.string.cloudflare_verification_required, row.name)
+            } else {
+                null
+            }
+            val errorText = cfTitleText ?: remember(row.error) {
+                row.error.message?.takeIf { it.isNotBlank() }
+                    ?: row.error.javaClass.simpleName
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .liquidGlass(shape = RoundedCornerShape(14.dp))
+                    .clickable { action(HomeAction.OpenRow(row)) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = errorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
+                if (cfChallenge != null) {
+                    Button(
+                        onClick = {
+                            CloudflareChallengeManager.launchVerification(
+                                context,
+                                cfChallenge.url,
+                            ) { verified ->
+                                if (verified) {
+                                    onRetrySearch()
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.open_verification),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        } else if (row.items.isNotEmpty()) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                items(items = row.items, key = { item -> item.randomUuid }) { response ->
+                    SearchResponseItem(
+                        response = response,
+                        action = searchAction,
+                        modifier = Modifier.width(120.dp)
+                    )
+                }
             }
         }
     }

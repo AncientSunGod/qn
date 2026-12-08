@@ -165,6 +165,17 @@ class Apis {
             //WuxiaWorldSiteProvider,
         ).sortedBy { it.name }
 
+        @Volatile
+        private var cachedExtensionRevision: Int = Int.MIN_VALUE
+
+        @Volatile
+        private var cachedExtensionAppContext: Context? = null
+
+        @Volatile
+        private var cachedExtensionApis: List<ExtensionMainAPI> = emptyList()
+
+        private val extensionCacheLock = Any()
+
         /**
          * Include installed LNReader-compatible providers whenever an application context is
          * available, including when no Activity is active. The bundle runs through the restricted
@@ -182,19 +193,34 @@ class Apis {
             }
 
         private fun getExtensionApis(context: Context): List<ExtensionMainAPI> {
-            val extensions = runCatching {
-                ExtensionRepositoryManager.getInstalledExtensions(context.applicationContext)
-            }.getOrDefault(emptyList())
-            val providerNames = com.lagradost.quicknovel.extensions.ExtensionProviderNames.forExtensions(
-                extensions,
-                builtInApis.map { it.name }.toSet(),
-            )
-            return extensions.map { extension ->
-                ExtensionMainAPI(
-                    extension = extension,
-                    context = context.applicationContext,
-                    providerName = providerNames[extension.id] ?: extension.name,
+            val appContext = context.applicationContext
+            val currentRevision = com.lagradost.quicknovel.extensions.ExtensionProviderRegistry.revision.value
+            if (cachedExtensionAppContext === appContext && cachedExtensionRevision == currentRevision) {
+                return cachedExtensionApis
+            }
+            return synchronized(extensionCacheLock) {
+                val latestRevision = com.lagradost.quicknovel.extensions.ExtensionProviderRegistry.revision.value
+                if (cachedExtensionAppContext === appContext && cachedExtensionRevision == latestRevision) {
+                    return@synchronized cachedExtensionApis
+                }
+                val extensions = runCatching {
+                    ExtensionRepositoryManager.getInstalledExtensions(appContext)
+                }.getOrDefault(emptyList())
+                val providerNames = com.lagradost.quicknovel.extensions.ExtensionProviderNames.forExtensions(
+                    extensions,
+                    builtInApis.map { it.name }.toSet(),
                 )
+                val built = extensions.map { extension ->
+                    ExtensionMainAPI(
+                        extension = extension,
+                        context = appContext,
+                        providerName = providerNames[extension.id] ?: extension.name,
+                    )
+                }
+                cachedExtensionAppContext = appContext
+                cachedExtensionRevision = latestRevision
+                cachedExtensionApis = built
+                built
             }
         }
 
@@ -227,7 +253,9 @@ class Apis {
         }
 
         fun getApiFromName(name: String): APIRepository {
-            return getApiFromNameOrNull(name) ?: APIRepository(apis[1])
+            getApiFromNameOrNull(name)?.let { return it }
+            val fallback = apis.getOrNull(1) ?: apis.firstOrNull() ?: builtInApis.first()
+            return APIRepository(fallback)
         }
 
         fun getApiFromNameNull(apiName: String?): MainAPI? {
@@ -318,6 +346,17 @@ class Apis {
             }
         }
 
+        private fun android.content.SharedPreferences.getStringSetSafely(
+            key: String,
+            defaultValue: Set<String>?,
+        ): Set<String>? {
+            return try {
+                getStringSet(key, defaultValue)
+            } catch (_: ClassCastException) {
+                defaultValue
+            }
+        }
+
         fun Context.getApiSettings(): HashSet<String> {
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
 
@@ -325,11 +364,11 @@ class Apis {
             hashSet.addAll(apis.map { it.name })
 
             val providerKey = this.getString(R.string.search_providers_list_key)
-            val set = settingsManager.getStringSet(providerKey, hashSet)?.toHashSet() ?: hashSet
+            val set = settingsManager.getStringSetSafely(providerKey, hashSet)?.toHashSet() ?: hashSet
             val installedApis = getExtensionApis(applicationContext)
             val installedNames = installedApis.map { it.name }.toSet()
             val seenKey = "extension_provider_names_seen"
-            val previouslySeen = settingsManager.getStringSet(seenKey, emptySet()).orEmpty()
+            val previouslySeen = settingsManager.getStringSetSafely(seenKey, emptySet()).orEmpty()
             val newlyInstalled = installedNames - previouslySeen
             if (newlyInstalled.isNotEmpty()) {
                 set.addAll(newlyInstalled)
@@ -339,7 +378,7 @@ class Apis {
                 // provider is actually visible. Later manual language changes are kept.
                 val languageKey = this.getString(R.string.provider_lang_key)
                 val activeLanguages = settingsManager
-                    .getStringSet(languageKey, hashSetOf("en"))
+                    .getStringSetSafely(languageKey, hashSetOf("en"))
                     ?.toHashSet() ?: hashSetOf("en")
                 installedApis
                     .filter { it.name in newlyInstalled }
@@ -373,7 +412,7 @@ class Apis {
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
             val hashSet = HashSet<String>()
             hashSet.add("en") // def is only en
-            val list = settingsManager.getStringSet(
+            val list = settingsManager.getStringSetSafely(
                 this.getString(R.string.provider_lang_key),
                 hashSet.toMutableSet()
             )

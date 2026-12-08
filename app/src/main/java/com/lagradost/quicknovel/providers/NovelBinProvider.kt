@@ -1,7 +1,7 @@
 package com.lagradost.quicknovel.providers
 
-import android.net.Uri
 import com.fasterxml.jackson.annotation.JsonProperty
+import java.net.URLEncoder
 import com.lagradost.quicknovel.ChapterData
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
@@ -145,11 +145,13 @@ open class NovelBinAPI : MainAPI() {
 
 
     override suspend fun load(url: String): LoadResponse {
-        val realUrl = url.replace("https://novelbin.com/b/", mainUrl + "/novel/")
+        val cleanUrl = url.substringBefore("?").substringBefore("#").trimEnd('/')
+        val realUrl = cleanUrl.replace("https://novelbin.com/b/", "$mainUrl/novel/")
         val document = app.get(realUrl).document
         val title = document.selectFirst("title")?.text() ?: throw ErrorLoadingException("No title")
 
-        val chapters = getChapters(realUrl.substringAfter("/novel/"))
+        val slug = realUrl.substringAfter("/novel/").trim('/')
+        val chapters = getChapters(slug)
         return newStreamResponse(title, realUrl, chapters) {
             this.posterUrl = document.selectFirst("meta[property=og:image]")?.attr("content")
             this.synopsis = document.selectFirst("meta[name=description]")?.attr("content")
@@ -175,7 +177,7 @@ open class NovelBinAPI : MainAPI() {
     }
 
     override suspend fun loadReviews(url: String, page: Int, data: String?): List<UserReview> {
-        val slug = url.removeSuffix("/").substringAfter("/novel/")
+        val slug = url.substringBefore("?").substringBefore("#").trimEnd('/').substringAfter("/novel/")
         val realUrl = "$mainUrl/api-web/novels/$slug/comments?page=$page&limit=10&sort=most-liked&scope=novel"
 
         val response = app.get(realUrl).parsedSafe<ReviewResponse>()
@@ -197,7 +199,9 @@ open class NovelBinAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/api-web/novels?limit=5&page=1&status=all&sort=SEARCH_KEYWORD&genre=ALL&keyword=${Uri.encode(query.trim()).replace("%20","+")}"
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = "$mainUrl/api-web/novels?limit=5&page=1&status=all&sort=SEARCH_KEYWORD&genre=ALL&keyword=${URLEncoder.encode(trimmed, "UTF-8")}"
         val document = app.get(url).parsed<MainPageResponse>()
 
         return document.items.map { card ->

@@ -4,8 +4,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,9 +77,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lagradost.cloudstream4.compose.BlackButton
+import com.lagradost.cloudstream4.compose.GlassCardShape
 import com.lagradost.cloudstream4.compose.WhiteButton
 import com.lagradost.cloudstream4.compose.circle
+import com.lagradost.cloudstream4.compose.liquidGlass
 import com.lagradost.cloudstream4.compose.rounded
+import com.mihon.presentation.settings.collectAsState
+import androidx.compose.ui.draw.clip
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.theme.CloudStreamPreviewTheme
 import com.lagradost.cloudstream4.theme.CloudStreamPrimaryColor
@@ -117,14 +123,286 @@ import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import com.lagradost.cloudstream4.compose.LocalGlassStyle
+import com.mihon.presentation.settings.PreferenceScaffold
+import com.mihon.presentation.settings.SettingSearchResults
+import com.mihon.presentation.settings.SettingsData
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+enum class SettingCategory(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val iconRes: Int,
+) {
+    Appearance(
+        id = "appearance",
+        title = "UI & Appearance",
+        subtitle = "Themes, custom colors, Liquid Glass, wallpaper & navigation dock",
+        iconRes = R.drawable.palette_24px,
+    ),
+    Reader(
+        id = "reader",
+        title = "Reader",
+        subtitle = "External reader, cleaner mode, author notes & AI translation",
+        iconRes = R.drawable.ic_baseline_menu_book_24,
+    ),
+    Sources(
+        id = "sources",
+        title = "Sources & Extensions",
+        subtitle = "Provider languages, enabled sources, LNReader repos & Cloudflare",
+        iconRes = R.drawable.extension_24px,
+    ),
+    Storage(
+        id = "storage",
+        title = "Library & Storage",
+        subtitle = "Download folder, backup location & logcat export path",
+        iconRes = R.drawable.folder_24px,
+    ),
+    BackupAndUpdates(
+        id = "backup_updates",
+        title = "Backup, Updates & Language",
+        subtitle = "App updates, backup & restore settings, interface language",
+        iconRes = R.drawable.mobile_arrow_down_24px,
+    ),
+    Advanced(
+        id = "advanced",
+        title = "Advanced & Info",
+        subtitle = "Live Logcat viewer, diagnostics & community links",
+        iconRes = R.drawable.info_24px,
+    );
+
+    companion object {
+        fun fromId(id: String?): SettingCategory? = entries.firstOrNull { it.id == id }
+    }
+}
+
 object SettingScreen : SearchableSettings {
     @Composable
     override fun getTitleRes(): String = stringResource(R.string.title_settings)
+
+    @Composable
+    override fun Content() {
+        var selectedCategoryId by rememberSaveable { mutableStateOf<String?>(null) }
+        val selectedCategory = SettingCategory.fromId(selectedCategoryId)
+        var searchQuery by rememberSaveable { mutableStateOf("") }
+        val groupedPreferences = buildPreferencesByCategory()
+
+        if (selectedCategory != null) {
+            BackHandler {
+                selectedCategoryId = null
+            }
+            PreferenceScaffold(
+                title = selectedCategory.title,
+                onBackPressed = { selectedCategoryId = null },
+                actions = { AppBarAction() },
+                itemsProvider = { groupedPreferences[selectedCategory].orEmpty() },
+            )
+            return
+        }
+
+        val glassStyle = LocalGlassStyle.current
+        val focusManager = LocalFocusManager.current
+        val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = if (glassStyle.hasWallpaper) {
+                Color.Transparent
+            } else {
+                MaterialTheme.colorScheme.background
+            },
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            topBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val searchShape = RoundedCornerShape(
+                        (glassStyle.cornerRadiusDp + 4).coerceAtLeast(18).dp
+                    )
+                    val searchAlpha = if (glassStyle.hasWallpaper) {
+                        (glassStyle.containerAlpha * 0.62f).coerceIn(0.35f, 0.72f)
+                    } else {
+                        (glassStyle.containerAlpha * 0.85f).coerceIn(0.45f, 0.92f)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .liquidGlass(
+                                shape = searchShape,
+                                containerAlpha = searchAlpha,
+                                borderAlpha = maxOf(glassStyle.borderAlpha, 0.14f),
+                            )
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.search_icon),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search settings...",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = { focusManager.clearFocus() }
+                                ),
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.close_24px),
+                                    contentDescription = stringResource(R.string.clear_history),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = getTitleRes(),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                            )
+                            Text(
+                                text = "${SettingCategory.entries.size} dedicated sections",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            if (searchQuery.isNotBlank()) {
+                val searchSections = SettingCategory.entries.map { category ->
+                    SettingsData(
+                        title = category.title,
+                        contents = groupedPreferences[category].orEmpty(),
+                        navigation = category,
+                    )
+                }.toPersistentList()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            top = innerPadding.calculateTopPadding(),
+                            start = 16.dp,
+                            end = 16.dp,
+                        )
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 112.dp)
+                        .navigationBarsPadding(),
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(shape = GlassCardShape()),
+                        color = Color.Transparent,
+                    ) {
+                        SettingSearchResults(
+                            searchKey = searchQuery.trim(),
+                            onItemClick = { item ->
+                                SearchableSettings.highlightKey = item.highlightKey
+                                selectedCategoryId = item.navigation.id
+                                searchQuery = ""
+                            },
+                            deferredItems = { searchSections },
+                            nestedScrollConnection = scrollBehavior.nestedScrollConnection,
+                            empty = {},
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = innerPadding.calculateTopPadding() + 4.dp,
+                        bottom = innerPadding.calculateBottomPadding() + 112.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        items = SettingCategory.entries,
+                        key = { it.id },
+                    ) { category ->
+                        val groups = groupedPreferences[category].orEmpty()
+                        val totalItems = groups.sumOf { pref ->
+                            when (pref) {
+                                is Preference.PreferenceGroup -> pref.preferenceItems.size
+                                is Preference.PreferenceItem<*, *> -> 1
+                            }
+                        }
+                        SettingCategoryCard(
+                            category = category,
+                            itemCount = totalItems,
+                            onClick = { selectedCategoryId = category.id },
+                        )
+                    }
+                }
+            }
+        }
+    }
 
     @Composable
     fun getFilePreference(
@@ -182,6 +460,12 @@ object SettingScreen : SearchableSettings {
 
     @Composable
     override fun getPreferences(): List<Preference> {
+        val grouped = buildPreferencesByCategory()
+        return SettingCategory.entries.flatMap { grouped[it].orEmpty() }
+    }
+
+    @Composable
+    private fun buildPreferencesByCategory(): Map<SettingCategory, List<Preference>> {
         val context = LocalContext.current
         val store = AndroidPreferenceStore(context)
         val scope = rememberCoroutineScope()
@@ -212,53 +496,74 @@ object SettingScreen : SearchableSettings {
                 }
             }
 
-        return persistentListOf(
-            Preference.PreferenceGroup(
-                title = stringResource(R.string.general_settings),
-                preferenceItems = persistentListOf(
-                    Preference.PreferenceItem.ListPreference(
-                        icon = painterResource(R.drawable.language_korean_latin_24px),
-                        title = stringResource(R.string.locale_settings),
-                        preference = settings.ui.locale,
-                        entries = arrayListOf(
-                            /* begin language list */
-                            ("en" to "English"),
-                            ("tr" to "Türkçe"),
-                            ("es" to "Español"),
-                            ("ru" to "Русский"),
-                            /* end language list */
-                        ).sortedBy { it.second.lowercase() }.map { (code, name) ->
-                            val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
-                            code to "$flag $name"
-                        }.associate { it }.toPersistentMap(),
-                    ),
-                    Preference.PreferenceItem.MultiSelectListPreference(
-                        icon = painterResource(R.drawable.plugin_lang),
-                        title = stringResource(R.string.provider_lang_settings),
-                        preference = settings.provider.searchLangList,
-                        entries = apis.map { api ->
-                            val lang = api.lang
-                            val langName = SubtitleHelper.fromTwoLettersToLanguage(lang) ?: lang.uppercase()
-                            lang to langName
-                        }.sortedBy { it.second.lowercase() }.map { (code, name) ->
-                            val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
-                            code to "$flag $name"
-                        }.associate { it }.toPersistentMap(),
-                    ),
-                    Preference.PreferenceItem.MultiSelectListPreference(
-                        icon = painterResource(R.drawable.extension_24px),
-                        title = stringResource(R.string.search_providers),
-                        preference = settings.provider.searchProvidersList,
-                        entries = apis.associate { it.name to "${SubtitleHelper.getFlagFromIso(it.lang) ?: "🌐"} ${it.name}" }
-                            .toPersistentMap(),
-                        subtitleProvider = { v, _ ->
-                            stringResource(R.string.active_providers, v.size)
-                        }),
-                )
+        val wallpaperPicker =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (t: Throwable) {
+                    logError(t)
+                }
+                settings.ui.wallpaperUri.set(uri.toString())
+                showToast("Wallpaper updated", Toast.LENGTH_SHORT)
+            }
+
+        val languageGroup = Preference.PreferenceGroup(
+            title = stringResource(R.string.general_settings),
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.ListPreference(
+                    icon = painterResource(R.drawable.language_korean_latin_24px),
+                    title = stringResource(R.string.locale_settings),
+                    preference = settings.ui.locale,
+                    entries = arrayListOf(
+                        /* begin language list */
+                        ("en" to "English"),
+                        ("tr" to "Türkçe"),
+                        ("es" to "Español"),
+                        ("ru" to "Русский"),
+                        /* end language list */
+                    ).sortedBy { it.second.lowercase() }.map { (code, name) ->
+                        val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
+                        code to "$flag $name"
+                    }.associate { it }.toPersistentMap(),
+                ),
             ),
-            Preference.PreferenceGroup(
-                title = "Extensions",
-                preferenceItems = persistentListOf(
+        )
+
+        val sourcesGroup = Preference.PreferenceGroup(
+            title = "Built-in & Active Sources",
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.MultiSelectListPreference(
+                    icon = painterResource(R.drawable.plugin_lang),
+                    title = stringResource(R.string.provider_lang_settings),
+                    preference = settings.provider.searchLangList,
+                    entries = apis.map { api ->
+                        val lang = api.lang
+                        val langName = SubtitleHelper.fromTwoLettersToLanguage(lang) ?: lang.uppercase()
+                        lang to langName
+                    }.sortedBy { it.second.lowercase() }.map { (code, name) ->
+                        val flag = SubtitleHelper.getFlagFromIso(code) ?: "🌐"
+                        code to "$flag $name"
+                    }.associate { it }.toPersistentMap(),
+                ),
+                Preference.PreferenceItem.MultiSelectListPreference(
+                    icon = painterResource(R.drawable.extension_24px),
+                    title = stringResource(R.string.search_providers),
+                    preference = settings.provider.searchProvidersList,
+                    entries = apis.associate { it.name to "${SubtitleHelper.getFlagFromIso(it.lang) ?: "🌐"} ${it.name}" }
+                        .toPersistentMap(),
+                    subtitleProvider = { v, _ ->
+                        stringResource(R.string.active_providers, v.size)
+                    }),
+            )
+        )
+
+        val extensionsGroup = Preference.PreferenceGroup(
+            title = "Extensions",
+            preferenceItems = persistentListOf(
                     Preference.PreferenceItem.CustomPreference(
                         title = "Cloudflare verification helper",
                         content = {
@@ -649,8 +954,9 @@ object SettingScreen : SearchableSettings {
                         }
                     )
                 )
-            ),
-            Preference.PreferenceGroup(
+        )
+
+        val themeGroup = Preference.PreferenceGroup(
                 title = stringResource(R.string.theme),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.ListPreference(
@@ -698,8 +1004,408 @@ object SettingScreen : SearchableSettings {
                         ).associate { it }.toPersistentMap()
                     ),
                 )
-            ),
-            Preference.PreferenceGroup(
+        )
+
+        val presetsGroup = Preference.PreferenceGroup(
+                title = "Appearance & Presets",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.CustomPreference(
+                        title = "Live Theme & Glass Preview",
+                        content = {
+                            val opacity by settings.ui.glassOpacity.collectAsState()
+                            val border by settings.ui.glassBorderIntensity.collectAsState()
+                            val radius by settings.ui.glassCornerRadius.collectAsState()
+                            val glow by settings.ui.glassAccentGlow.collectAsState()
+                            val compact by settings.ui.compactDensity.collectAsState()
+                            val borderStyle by settings.ui.cardBorderStyle.collectAsState()
+                            val fontScale by settings.ui.appFontScalePercent.collectAsState()
+                            val perfMode by settings.ui.performanceMode.collectAsState()
+                            val accentGradient by settings.ui.accentGradientEnabled.collectAsState()
+                            val accentEndColor by settings.ui.accentGradientEndColor.collectAsState()
+                            val hasWallpaper = settings.ui.wallpaperUri.collectAsState().value.isNotBlank()
+
+                            val accentBrush = if (accentGradient) {
+                                androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                    listOf(
+                                        MaterialTheme.colorScheme.primary,
+                                        Color(accentEndColor),
+                                    )
+                                )
+                            } else {
+                                androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary)
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .clip(RoundedCornerShape(radius.dp))
+                                    .background(MaterialTheme.colorScheme.background.copy(alpha = if (hasWallpaper) 0.72f else 1f))
+                                    .border(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                        RoundedCornerShape(radius.dp)
+                                    )
+                                    .padding(if (compact) 10.dp else 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liquidGlass(shape = GlassCardShape())
+                                        .padding(if (compact) 10.dp else 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Text(
+                                            text = "Live Appearance Preview",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                        Text(
+                                            text = "${borderStyle.replaceFirstChar { it.uppercase() }} · ${radius}dp · ${opacity}% · Font ${fontScale}%${if (perfMode) " · Perf" else ""}${if (glow) " · Glow" else ""}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(start = 10.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(brush = accentBrush)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            text = if (accentGradient) "Gradient" else "Accent",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    val presets = listOf(
+                                        "default_dark" to "Default Dark",
+                                        "midnight_glass" to "Midnight Glass",
+                                        "amoled_pure" to "AMOLED Pure",
+                                        "warm_paper" to "Warm Paper",
+                                    )
+                                    items(presets, key = { it.first }) { (id, label) ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                settings.ui.applyAppearancePreset(id)
+                                                showToast("Applied $label preset", Toast.LENGTH_SHORT)
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                        ) {
+                                            Text(label, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.restore_page_24px),
+                        title = "Reset ALL appearance settings to defaults",
+                        subtitle = "Restore theme, colors, glass, wallpaper & layout (keeps TTS & reader voice prefs)",
+                        onClick = {
+                            settings.ui.resetAppearanceToDefaults()
+                            showToast("All appearance settings reset", Toast.LENGTH_SHORT)
+                        }
+                    ),
+                )
+        )
+
+        val colorsGroup = Preference.PreferenceGroup(
+                title = "Colors & Palettes",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Use custom accent color",
+                        subtitle = "Override the preset primary accent tint",
+                        preference = settings.ui.customAccentEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Custom accent color",
+                        subtitle = "Tap to pick a custom accent color",
+                        enabled = settings.ui.customAccentEnabled.collectAsState().value,
+                        preference = settings.ui.customAccentColor,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Accent gradient highlights",
+                        subtitle = "Blend primary accent with a secondary highlight color",
+                        preference = settings.ui.accentGradientEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Accent gradient end color",
+                        subtitle = "Tap to pick the secondary gradient color",
+                        enabled = settings.ui.accentGradientEnabled.collectAsState().value,
+                        preference = settings.ui.accentGradientEndColor,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Custom navigation bar selection color",
+                        subtitle = "Customize active tab highlight independently of accent",
+                        preference = settings.ui.customNavSelectedEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Navigation selection color",
+                        subtitle = "Tap to pick active tab icon & pill indicator color",
+                        enabled = settings.ui.customNavSelectedEnabled.collectAsState().value,
+                        preference = settings.ui.customNavSelectedColor,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Use custom background color",
+                        subtitle = "Override screen canvas background color",
+                        preference = settings.ui.customBackgroundEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Custom background color",
+                        subtitle = "Tap to pick a custom background color",
+                        enabled = settings.ui.customBackgroundEnabled.collectAsState().value,
+                        preference = settings.ui.customBackgroundColor,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Use custom card & surface color",
+                        subtitle = "Override card, sheet, and surface container fill",
+                        preference = settings.ui.customSurfaceEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Custom card & surface color",
+                        subtitle = "Tap to pick a custom card surface color",
+                        enabled = settings.ui.customSurfaceEnabled.collectAsState().value,
+                        preference = settings.ui.customSurfaceColor,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Use custom text color",
+                        subtitle = "Override primary and muted body text colors",
+                        preference = settings.ui.customTextEnabled,
+                    ),
+                    Preference.PreferenceItem.ColorPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Custom text color",
+                        subtitle = "Tap to pick a custom text color",
+                        enabled = settings.ui.customTextEnabled.collectAsState().value,
+                        preference = settings.ui.customTextColor,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Light theme anti-glare dim (%)",
+                        subtitle = "Softens bright white surfaces in light themes",
+                        valueRange = 0..25,
+                        steps = 0,
+                        preference = settings.ui.lightGlareDim,
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.restore_page_24px),
+                        title = "Reset colors to defaults",
+                        subtitle = "Clear custom accent, background, surface, text & nav color overrides",
+                        onClick = {
+                            settings.ui.resetColorsToDefaults()
+                            showToast("Color overrides reset", Toast.LENGTH_SHORT)
+                        }
+                    ),
+                )
+        )
+
+        val glassGroup = Preference.PreferenceGroup(
+                title = "Liquid Glass & Visual Effects",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.ListPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Card border style",
+                        preference = settings.ui.cardBorderStyle,
+                        entries = persistentMapOf(
+                            "none" to "None (Borderless)",
+                            "subtle" to "Subtle Glass Edge",
+                            "glow" to "Accent Edge Glow",
+                            "gradient" to "Accent Gradient Stroke",
+                            "neon" to "Crisp Neon Accent",
+                        ),
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Liquid Glass opacity (%)",
+                        subtitle = "Transparency of cards and floating containers",
+                        valueRange = 40..98,
+                        steps = 0,
+                        preference = settings.ui.glassOpacity,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Glass border intensity (%)",
+                        subtitle = "Edge highlight visibility on glass surfaces",
+                        valueRange = 0..40,
+                        steps = 0,
+                        preference = settings.ui.glassBorderIntensity,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Card corner radius (dp)",
+                        subtitle = "Roundness of glass cards and containers",
+                        valueRange = 8..28,
+                        steps = 0,
+                        preference = settings.ui.glassCornerRadius,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Accent glass glow",
+                        subtitle = "Add subtle accent sheen to glass edges",
+                        preference = settings.ui.glassAccentGlow,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.colors_24px),
+                        title = "Cover aura glow",
+                        subtitle = "Soft color aura extracted from novel covers in Library",
+                        preference = settings.ui.coverAuraGlow,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.mobile_arrow_down_24px),
+                        title = "Performance mode (60fps)",
+                        subtitle = "Simplify glass gradients, aura glows & grid animations for smoother scrolling",
+                        preference = settings.ui.performanceMode,
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.restore_page_24px),
+                        title = "Reset glass & effects to defaults",
+                        subtitle = "Restore default Liquid Glass opacity, border style, radius & effects",
+                        onClick = {
+                            settings.ui.resetGlassToDefaults()
+                            showToast("Glass & visual effects reset", Toast.LENGTH_SHORT)
+                        }
+                    ),
+                )
+        )
+
+        val wallpaperGroup = Preference.PreferenceGroup(
+                title = "Wallpaper & Backdrop",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Select custom background wallpaper",
+                        subtitle = if (settings.ui.wallpaperUri.collectAsState().value.isNotBlank()) {
+                            "Custom wallpaper active — tap to replace"
+                        } else {
+                            "Pick an image to display behind Library, Search, History & Settings"
+                        },
+                        onClick = {
+                            try {
+                                wallpaperPicker.launch(arrayOf("image/*"))
+                            } catch (t: Throwable) {
+                                logError(t)
+                                showToast(t.message ?: "Unable to open image picker")
+                            }
+                        }
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Background blur (Android 12+)",
+                        subtitle = "Soften wallpaper behind glass surfaces",
+                        valueRange = 0..25,
+                        steps = 0,
+                        preference = settings.ui.wallpaperBlur,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Background dim (%)",
+                        subtitle = "Darken wallpaper for easier card & text legibility",
+                        valueRange = 0..90,
+                        steps = 0,
+                        preference = settings.ui.wallpaperDim,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Background vignette (%)",
+                        subtitle = "Radial edge shading around screen borders",
+                        valueRange = 0..100,
+                        steps = 0,
+                        preference = settings.ui.wallpaperVignette,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.palette_24px),
+                        title = "Film grain texture (%)",
+                        subtitle = "Subtle tactile grain overlay over custom wallpaper",
+                        valueRange = 0..60,
+                        steps = 0,
+                        preference = settings.ui.wallpaperGrain,
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.restore_page_24px),
+                        title = "Clear wallpaper & reset backdrop",
+                        subtitle = "Remove wallpaper image and reset blur/dim/vignette sliders",
+                        onClick = {
+                            settings.ui.resetWallpaperToDefaults()
+                            showToast("Wallpaper backdrop cleared", Toast.LENGTH_SHORT)
+                        }
+                    ),
+                )
+        )
+
+        val layoutGroup = Preference.PreferenceGroup(
+                title = "Navigation & Layout",
+                preferenceItems = persistentListOf(
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Floating navigation bar width (dp)",
+                        subtitle = "420dp uses full screen width; smaller values center a compact pill dock",
+                        valueRange = 240..420,
+                        steps = 0,
+                        preference = settings.ui.navbarWidthDp,
+                    ),
+                    Preference.PreferenceItem.SliderPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Interface font scale (%)",
+                        subtitle = "Scale app UI typography independently of reader font size",
+                        valueRange = 85..125,
+                        steps = 0,
+                        preference = settings.ui.appFontScalePercent,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Compact layout density",
+                        subtitle = "Tighten card padding and spacing",
+                        preference = settings.ui.compactDensity,
+                    ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Tactile haptic response",
+                        subtitle = "Subtle vibration feedback on library long-press & actions",
+                        preference = settings.ui.tactileResponse,
+                    ),
+                    Preference.PreferenceItem.TextPreference(
+                        icon = painterResource(R.drawable.restore_page_24px),
+                        title = "Reset layout & navigation to defaults",
+                        subtitle = "Restore default navbar width, font scale, density & haptics",
+                        onClick = {
+                            settings.ui.resetLayoutToDefaults()
+                            showToast("Layout & navigation reset", Toast.LENGTH_SHORT)
+                        }
+                    ),
+                )
+        )
+
+        val appSettingsGroup = Preference.PreferenceGroup(
                 title = stringResource(R.string.app_settings),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.TextPreference(
@@ -762,7 +1468,6 @@ object SettingScreen : SearchableSettings {
                             }
                         }
                     ),
-                    backup,
                     Preference.PreferenceItem.TextPreference(
                         icon = painterResource(R.drawable.restore_page_24px),
                         title = stringResource(R.string.restore_settings),
@@ -785,8 +1490,9 @@ object SettingScreen : SearchableSettings {
                         }
                     ),
                 )
-            ),
-            Preference.PreferenceGroup(
+            )
+
+        val readerGroup = Preference.PreferenceGroup(
                 title = stringResource(R.string.reader_settings),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.SwitchPreference(
@@ -800,6 +1506,23 @@ object SettingScreen : SearchableSettings {
                         title = stringResource(R.string.show_authors_notes),
                         preference = settings.reader.authorNotes,
                     ),
+                    Preference.PreferenceItem.SwitchPreference(
+                        icon = painterResource(R.drawable.article_24px),
+                        title = "Reader cleaner mode",
+                        subtitle = "Strip promo banners, ads, and stray navigation links from chapters",
+                        preference = settings.reader.cleanerMode,
+                    ),
+                    Preference.PreferenceItem.ListPreference(
+                        icon = painterResource(R.drawable.translate_24px),
+                        title = stringResource(R.string.translation_engine_mode),
+                        preference = settings.reader.translationEngineMode,
+                        entries = persistentMapOf(
+                            com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.ORIGINAL.prefValue to
+                                stringResource(R.string.translation_engine_original),
+                            com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.IMPROVED.prefValue to
+                                stringResource(R.string.translation_engine_improved),
+                        ),
+                    ),
                     // Removed as the actual bloat filtering is shit and not very useful,
                     // but can increase the time too much
                     /*Preference.PreferenceItem.SwitchPreference(
@@ -811,10 +1534,19 @@ object SettingScreen : SearchableSettings {
                             true,
                         ),
                     ),*/
-                    downloads,
                 )
-            ),
-            Preference.PreferenceGroup(
+            )
+
+        val storageGroup = Preference.PreferenceGroup(
+                title = "Storage Locations",
+                preferenceItems = persistentListOf(
+                    downloads,
+                    backup,
+                    logcat,
+                )
+            )
+
+        val infoGroup = Preference.PreferenceGroup(
                 title = stringResource(R.string.info),
                 preferenceItems = persistentListOf(
                     Preference.PreferenceItem.CustomPreference(
@@ -836,8 +1568,6 @@ object SettingScreen : SearchableSettings {
                             }
                         }
                     ),
-                    logcat,
-
                     Preference.PreferenceItem.TextPreference(
                         icon = painterResource(R.drawable.ic_github_logo),
                         title = "Github",
@@ -863,7 +1593,101 @@ object SettingScreen : SearchableSettings {
                         }
                     ),
                 )
-            ))
+            )
+
+        return mapOf(
+            SettingCategory.Appearance to persistentListOf(
+                themeGroup,
+                presetsGroup,
+                colorsGroup,
+                glassGroup,
+                wallpaperGroup,
+                layoutGroup,
+            ),
+            SettingCategory.Reader to persistentListOf(readerGroup),
+            SettingCategory.Sources to persistentListOf(sourcesGroup, extensionsGroup),
+            SettingCategory.Storage to persistentListOf(storageGroup),
+            SettingCategory.BackupAndUpdates to persistentListOf(languageGroup, appSettingsGroup),
+            SettingCategory.Advanced to persistentListOf(infoGroup),
+        )
+    }
+}
+
+@Composable
+private fun SettingCategoryCard(
+    category: SettingCategory,
+    itemCount: Int,
+    onClick: () -> Unit,
+) {
+    val glassStyle = LocalGlassStyle.current
+    val compact = glassStyle.compactDensity
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(shape = GlassCardShape())
+            .clickable(onClick = onClick),
+        color = Color.Transparent,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 40.dp else 44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                        shape = RoundedCornerShape(14.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(category.iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = category.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = category.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$itemCount settings",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.arrow_back_24px),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = 180f },
+            )
+        }
     }
 }
 
@@ -1272,8 +2096,9 @@ private fun ExtensionsManagerDialog(
                             if (extensionRepositories.isEmpty()) {
                                 item {
                                     Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        tonalElevation = 2.dp,
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
                                         Column(
@@ -1311,27 +2136,34 @@ private fun ExtensionsManagerDialog(
                             items(filteredExtensionListings, key = { "${it.repositoryUrl}:${it.id}" }) { entry ->
                                 val installed = installedExtensions.firstOrNull { it.id == entry.id }
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    tonalElevation = 2.dp,
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .padding(14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        com.lagradost.quicknovel.ui.common.ProviderIcon(
+                                            iconId = R.drawable.extension_24px,
+                                            iconUrl = entry.iconUrl,
+                                            contentDescription = entry.name,
+                                            containerSize = 40.dp,
+                                            iconSize = 26.dp,
+                                            cornerRadius = 11.dp,
+                                        )
                                         Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 10.dp),
+                                            modifier = Modifier.weight(1f),
                                             verticalArrangement = Arrangement.spacedBy(3.dp),
                                         ) {
                                             Text(
                                                 text = entry.name,
                                                 style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = FontWeight.SemiBold,
                                             )
                                             Text(
                                                 text = "${entry.language} · v${entry.version} · ${entry.site}",
@@ -1344,13 +2176,16 @@ private fun ExtensionsManagerDialog(
                                         Button(
                                             onClick = { onInstallExtension(entry) },
                                             enabled = !repositoryRefreshing,
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                         ) {
                                             Text(
-                                                when {
+                                                text = when {
                                                     installed == null -> "Install"
                                                     installed.version != entry.version -> "Update"
                                                     else -> "Reinstall"
-                                                }
+                                                },
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
@@ -1381,8 +2216,9 @@ private fun ExtensionsManagerDialog(
                         if (installedExtensions.isEmpty()) {
                             item {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    tonalElevation = 2.dp,
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     Column(
@@ -1407,8 +2243,9 @@ private fun ExtensionsManagerDialog(
                         }
                         items(installedExtensions, key = { "installed:${it.id}" }) { installed ->
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                tonalElevation = 2.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
@@ -1417,19 +2254,36 @@ private fun ExtensionsManagerDialog(
                                         .padding(14.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = installed.name,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Medium,
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        com.lagradost.quicknovel.ui.common.ProviderIcon(
+                                            iconId = R.drawable.extension_24px,
+                                            iconUrl = com.lagradost.quicknovel.extensions.resolveExtensionIconUrl(installed),
+                                            contentDescription = installed.name,
+                                            containerSize = 40.dp,
+                                            iconSize = 26.dp,
+                                            cornerRadius = 11.dp,
                                         )
-                                        Text(
-                                            text = "${installed.language} · v${installed.version} · ${installed.site}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = installed.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
+                                            Text(
+                                                text = "${installed.language} · v${installed.version} · ${installed.site}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1489,8 +2343,9 @@ private fun ExtensionsManagerDialog(
                         }
                         item {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                tonalElevation = 2.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Column(
@@ -1532,8 +2387,9 @@ private fun ExtensionsManagerDialog(
                         }
                         items(extensionRepositories) { repository ->
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                tonalElevation = 1.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Row(

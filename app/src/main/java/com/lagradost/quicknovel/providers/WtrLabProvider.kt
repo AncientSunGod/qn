@@ -18,6 +18,8 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody.Companion.toRequestBody
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -88,6 +90,108 @@ internal fun resolveWtrLabPlaceholderTokens(text: String): String {
     }
 }
 
+
+internal fun resolveWtrLabGlossaryTerms(text: String, terms: List<String>): String {
+    if (terms.isEmpty() || !text.contains('※')) return text
+    return Regex("""(?:wtr-lab\s+)?※([0-9]+)[⛬〓]""").replace(text) { match ->
+        val idx = match.groupValues[1].toIntOrNull()
+        val replacement = if (idx != null) terms.getOrNull(idx) else null
+        replacement?.takeIf { it.isNotBlank() } ?: match.value
+    }
+}
+
+internal fun containsSignificantCjk(paragraphs: List<String>): Boolean {
+    var cjkCount = 0
+    var latinCount = 0
+    for (p in paragraphs) {
+        for (ch in p) {
+            when {
+                ch in '\u4E00'..'\u9FFF' -> cjkCount++
+                ch in 'A'..'Z' || ch in 'a'..'z' -> latinCount++
+            }
+        }
+        if (cjkCount >= 16) break
+    }
+    return cjkCount >= 6 && cjkCount > latinCount / 3
+}
+
+internal fun escapeWtrLabHtmlText(text: String): String =
+    text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+
+internal fun escapeWtrLabHtmlAttr(text: String): String =
+    escapeWtrLabHtmlText(text).replace("\"", "&quot;").replace("'", "&#39;")
+
+internal fun parseWtrLabNextDataSeries(
+    document: org.jsoup.nodes.Document,
+    mainUrl: String = "https://wtr-lab.com",
+): List<SearchResponse> {
+    val rawJson = document.selectFirst("#__NEXT_DATA__")?.data()?.trim() ?: return emptyList()
+    val root = runCatching { org.json.JSONObject(rawJson) }.getOrNull() ?: return emptyList()
+    val pageProps = root.optJSONObject("props")?.optJSONObject("pageProps") ?: return emptyList()
+    val seriesArray = pageProps.optJSONArray("series")
+        ?: pageProps.optJSONArray("novels")
+        ?: pageProps.optJSONArray("results")
+        ?: return emptyList()
+
+    val rootUrl = mainUrl.trimEnd('/')
+    return buildList {
+        for (i in 0 until seriesArray.length()) {
+            val item = seriesArray.optJSONObject(i) ?: continue
+            val data = item.optJSONObject("data")
+            val rawTitle = data?.optString("title", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+                ?: item.optString("title", "").trim().takeIf { it.isNotBlank() && it != "null" }
+                ?: continue
+            val title = resolveWtrLabPlaceholderTokens(rawTitle)
+            val rawId = item.optLong("raw_id", 0L)
+            val slug = item.optString("slug", "").trim().takeIf { it.isNotBlank() && it != "null" }
+            val explicitUrl = item.optString("url", "").trim().takeIf { it.isNotBlank() && it != "null" }
+            val resolvedUrl = when {
+                explicitUrl != null && explicitUrl.startsWith("http") -> explicitUrl
+                explicitUrl != null -> "$rootUrl/${explicitUrl.trimStart('/')}"
+                rawId > 0L && slug != null -> "$rootUrl/en/serie-$rawId/$slug"
+                slug != null -> "$rootUrl/en/novel/$slug"
+                else -> continue
+            }
+            val rawPoster = data?.optString("image", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+                ?: item.optString("image", "").trim().takeIf { it.isNotBlank() && it != "null" }
+            val fixedPoster = when {
+                rawPoster == null -> null
+                rawPoster.startsWith("http") -> rawPoster
+                rawPoster.startsWith("//") -> "https:$rawPoster"
+                else -> "$rootUrl/${rawPoster.trimStart('/')}"
+            }
+            add(
+                SearchResponse(
+                    name = title,
+                    url = resolvedUrl,
+                    posterUrl = fixedPoster,
+                    apiName = WtrLabProvider.name,
+                )
+            )
+        }
+    }
+}
+
+internal fun computeNextWtrLabChapterStart(
+    start: Long,
+    end: Long,
+    declaredTotal: Long,
+    batchOrders: List<Long>,
+    emptyStreak: Int,
+): Long? {
+    if (batchOrders.isEmpty()) {
+        val reachDeclaredEnd = declaredTotal <= 0L || end >= declaredTotal
+        if (reachDeclaredEnd || emptyStreak >= 2) return null
+        val next = end + 1L
+        return if (next > start) next else null
+    }
+    if (declaredTotal > 0L && end >= declaredTotal) return null
+    val maxOrderInBatch = batchOrders.maxOrNull() ?: end
+    val next = maxOf(end + 1L, maxOrderInBatch + 1L)
+    return if (next > start) next else null
+}
 
 object WtrLabProvider : MainAPI() {
     override val mainUrl = "https://wtr-lab.com"
@@ -172,6 +276,47 @@ object WtrLabProvider : MainAPI() {
     )
 
 
+    private fun checkWtrLabChallenge(statusCode: Int, body: String, url: String) {
+        val sample = body.take(8192)
+        if (statusCode == 403 ||
+            sample.contains("require_turnstile", ignoreCase = true) ||
+            com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                statusCode = statusCode,
+                cfRay = null,
+                server = null,
+                cfMitigated = null,
+                location = null,
+                bodySample = sample,
+            )
+        ) {
+            throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                url = url,
+                host = "wtr-lab.com",
+                message = "WTR-LAB requires Cloudflare verification. Tap 'Open verification' to continue.",
+            )
+        }
+    }
+
+    private fun parseWtrLabSeriesCards(doc: org.jsoup.nodes.Document): List<SearchResponse> {
+        val cssItems = doc.select(".series-list>div").mapNotNull { select ->
+            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
+            val href = titleHolder.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val rawName = titleHolder.attr("title").trim()
+                .ifBlank { select.selectFirst(".title, h3, h4")?.text()?.trim().orEmpty() }
+                .ifBlank { titleHolder.text().trim() }
+            val name = resolveWtrLabPlaceholderTokens(rawName)
+            if (name.isBlank()) return@mapNotNull null
+            newSearchResponse(name, href) {
+                posterUrl = fixUrlNull(
+                    select.selectFirst("a img, img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
+            }
+        }
+        return cssItems.ifEmpty { parseWtrLabNextDataSeries(doc, mainUrl) }
+    }
+
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -183,44 +328,19 @@ object WtrLabProvider : MainAPI() {
         val safeTag = tag.orEmpty()
         val url =
             "$mainUrl/en/novel-list?page=$page&status=$safeCat&orderBy=$safeOrder&genre=$safeTag"
-        val doc = app.get(url).document
-        val returnValue = doc.select(".series-list>div").mapNotNull { select ->
-            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
-            val href = titleHolder.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val name = titleHolder.attr("title").trim()
-                .ifBlank { select.selectFirst(".title, h3, h4")?.text()?.trim().orEmpty() }
-                .ifBlank { titleHolder.text().trim() }
-            if (name.isBlank()) return@mapNotNull null
-            newSearchResponse(name, href) {
-                posterUrl = fixUrlNull(
-                    select.selectFirst("a img")?.let { img ->
-                        img.attr("data-src").ifBlank { img.attr("src") }
-                    }
-                )
-            }
-        }
-        return HeadMainPageResponse(url, returnValue)
+        val response = app.get(url)
+        checkWtrLabChallenge(response.code, response.text, response.url)
+        return HeadMainPageResponse(url, parseWtrLabSeriesCards(response.document))
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
         val url = "$mainUrl/en/novel-finder?text=$encoded"
-        val doc = app.get(url).document
-        return doc.select(".series-list>div").mapNotNull { select ->
-            val titleHolder = select.selectFirst("a") ?: return@mapNotNull null
-            val href = titleHolder.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
-            val name = titleHolder.attr("title").trim()
-                .ifBlank { select.selectFirst(".title, h3, h4")?.text()?.trim().orEmpty() }
-                .ifBlank { titleHolder.text().trim() }
-            if (name.isBlank()) return@mapNotNull null
-            newSearchResponse(name, href) {
-                posterUrl = fixUrlNull(
-                    select.selectFirst("a img")?.let { img ->
-                        img.attr("data-src").ifBlank { img.attr("src") }
-                    }
-                )
-            }
-        }
+        val response = app.get(url)
+        checkWtrLabChallenge(response.code, response.text, response.url)
+        return parseWtrLabSeriesCards(response.document)
     }
 
 
@@ -230,16 +350,21 @@ object WtrLabProvider : MainAPI() {
         start: Long,
         end: Long
     ): List<ChapterData> {
+        val cleanNovelUrl = url.substringBefore("?").substringBefore("#").trimEnd('/')
         val chapterDataUrl =
             "$mainUrl/api/chapters/${chaptersJson.props.pageProps.serie.serieData.rawId}?start=$start&end=$end"
-        val chaptersDataJson =
-            app.get(chapterDataUrl).text
+        val chaptersResponse = app.get(chapterDataUrl)
+        checkWtrLabChallenge(chaptersResponse.code, chaptersResponse.text, chaptersResponse.url)
+        val chaptersDataJson = chaptersResponse.text
         val chaptersData = parseJson<ResultChaptersJsonResponse.Root>(chaptersDataJson)
         return chaptersData.chapters.map { chapter ->
-            val titleText = chapter.title?.takeIf { it.isNotBlank() } ?: "Chapter ${chapter.order}"
+            val rawTitleText = chapter.title?.takeIf { it.isNotBlank() }
+                ?: chapter.name?.takeIf { it.isNotBlank() }
+                ?: "Chapter ${chapter.order}"
+            val titleText = resolveWtrLabPlaceholderTokens(rawTitleText)
             newChapterData(
                 "#${chapter.order} $titleText",
-                "${url.trimEnd('/')}/chapter-${chapter.order}"
+                "$cleanNovelUrl/chapter-${chapter.order}"
             ) {
                 dateOfRelease = chapter.updatedAt
             }
@@ -247,25 +372,82 @@ object WtrLabProvider : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val doc = app.get(url).document
-        val title = doc.selectFirst("h1")?.text() ?: throw ErrorLoadingException("No title")
+        val cleanUrl = url.substringBefore("?").substringBefore("#").trimEnd('/')
+        val pageResponse = app.get(cleanUrl)
+        checkWtrLabChallenge(pageResponse.code, pageResponse.text, pageResponse.url)
+        val doc = pageResponse.document
         val jsonNode = doc.selectFirst("#__NEXT_DATA__")
-        val json = jsonNode?.data() ?: throw ErrorLoadingException("no chapters")
+        val json = jsonNode?.data() ?: throw ErrorLoadingException("Could not find WTR-LAB novel metadata")
+        val rootJson = runCatching { org.json.JSONObject(json) }.getOrNull()
+        val serieDataObj = rootJson?.optJSONObject("props")
+            ?.optJSONObject("pageProps")
+            ?.optJSONObject("serie")
+            ?.optJSONObject("serie_data")
+        val serieInnerData = serieDataObj?.optJSONObject("data")
+
+        val rawTitle = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: serieInnerData?.optString("title", "")?.trim()?.takeIf { it.isNotBlank() }
+            ?: throw ErrorLoadingException("No title found for WTR-LAB novel")
+        val title = resolveWtrLabPlaceholderTokens(rawTitle)
+
         val chaptersJson = parseJson<ResultJsonResponse.Root>(json)
+        val declaredTotal = chaptersJson.props.pageProps.serie.serieData.rawChapterCount
 
         val chapters = mutableListOf<ChapterData>()
-        chapters.addAll(
-            getChapterRange(
-                url,
-                chaptersJson,
-                1,
-                chaptersJson.props.pageProps.serie.serieData.rawChapterCount
-            )
-        )
+        val seenChapterUrls = hashSetOf<String>()
+        var start = 1L
+        val pageSize = 500L
+        var emptyStreak = 0
+        while (start <= 50_000L) {
+            val end = if (declaredTotal > 0L && start <= declaredTotal) {
+                minOf(declaredTotal, start + pageSize - 1L)
+            } else {
+                start + pageSize - 1L
+            }
+            val batch = runCatching {
+                getChapterRange(cleanUrl, chaptersJson, start, end)
+            }.getOrElse { err ->
+                if (com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(err) != null || chapters.isEmpty()) {
+                    throw err
+                }
+                emptyList()
+            }
+            if (batch.isEmpty()) {
+                emptyStreak++
+                val nextStart = computeNextWtrLabChapterStart(start, end, declaredTotal, emptyList(), emptyStreak)
+                    ?: break
+                start = nextStart
+                continue
+            }
+            emptyStreak = 0
+            var addedCount = 0
+            for (chapter in batch) {
+                if (seenChapterUrls.add(chapter.url)) {
+                    chapters.add(chapter)
+                    addedCount++
+                }
+            }
+            if (addedCount == 0 && (declaredTotal <= 0L || end >= declaredTotal)) break
+            val batchOrders = batch.map { extractWtrLabChapterNo(0L, it.url) }
+            val nextStart = computeNextWtrLabChapterStart(start, end, declaredTotal, batchOrders, emptyStreak)
+                ?: break
+            start = nextStart
+        }
+
         val id = chaptersJson.props.pageProps.serie.serieData.id.toString()
-        return newStreamResponse(title, url, chapters) {
-            synopsis = doc.selectFirst(".desc-wrap")?.text()
-            posterUrl = fixUrlNull(doc.selectFirst(".image-wrap > img")?.attr("src"))
+        return newStreamResponse(title, cleanUrl, chapters) {
+            author = (doc.selectFirst("a[href*='/author/']")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: serieInnerData?.optString("author", "")?.trim()?.takeIf { it.isNotBlank() }
+                ?: serieDataObj?.optString("author", "")?.trim()?.takeIf { it.isNotBlank() })
+                ?.let(::resolveWtrLabPlaceholderTokens)
+            synopsis = (doc.selectFirst(".desc-wrap, .description")?.text()?.trim()?.takeIf { it.isNotBlank() }
+                ?: serieInnerData?.optString("description", "")?.trim()?.takeIf { it.isNotBlank() })
+                ?.let(::resolveWtrLabPlaceholderTokens)
+            posterUrl = fixUrlNull(
+                doc.selectFirst(".image-wrap > img")?.attr("src")?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
+                    ?: serieInnerData?.optString("image", "")?.takeIf { it.isNotBlank() }
+            )
             val details = doc.select("div.detail-buttons div")
             details.forEach { div ->
                 if (div.text().contains("Views")) {
@@ -274,17 +456,25 @@ object WtrLabProvider : MainAPI() {
                     setStatus(text.getOrNull(0)?.trim())
                 }
             }
+            if (this.status == null) {
+                when (serieDataObj?.optInt("status", -1)) {
+                    0 -> setStatus("Ongoing")
+                    1 -> setStatus("Completed")
+                }
+            }
             val ratingElement = details.selectFirst("div.rating")
             val ratingText = ratingElement?.text()
 
             peopleVoted = ratingText?.let { text ->
                 Regex("""\((\d+)""").find(text)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            }
+            } ?: serieDataObj?.optInt("total_rate", 0)?.takeIf { it > 0 }
             score = ratingText?.let { text ->
                 Score.from5(Regex("""([\d.]+)""").find(text)?.groupValues?.getOrNull(1))
-            }
+            } ?: serieDataObj?.optDouble("rating", Double.NaN)
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { Score.from5(it.toString()) }
             reviewData = id
-            related = runCatching { getRelated(url, id) }.getOrDefault(emptyList())
+            related = runCatching { getRelated(cleanUrl, id) }.getOrDefault(emptyList())
         }
     }
 
@@ -292,10 +482,12 @@ object WtrLabProvider : MainAPI() {
         val apiUrl = "$mainUrl/api/v2/novel/similar/$id"
         val response = app.get(apiUrl).parsedSafe<RelatedResponse>()
 
-        return response?.data?.map { item ->
-            val title = item.innerData.title
-            val itemId = item.id
-            val slug = item.slug
+        return response?.data?.mapNotNull { item ->
+            val rawTitle = item.innerData?.title?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val title = resolveWtrLabPlaceholderTokens(rawTitle)
+            val itemId = item.rawId?.takeIf { it > 0L } ?: item.id?.takeIf { it > 0L } ?: return@mapNotNull null
+            val slug = item.slug?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                ?: return@mapNotNull null
 
             val href = "$mainUrl/en/serie-$itemId/$slug"
 
@@ -303,7 +495,7 @@ object WtrLabProvider : MainAPI() {
                 name = title,
                 url = href
             ) {
-                posterUrl = fixUrlNull(item.innerData.image)
+                posterUrl = fixUrlNull(item.innerData?.image)
             }
         } ?: emptyList()
     }
@@ -327,28 +519,39 @@ object WtrLabProvider : MainAPI() {
     @Volatile
     private var cachedAesKey: String = DEFAULT_WTR_LAB_AES_KEY
 
+    private data class ResolvedWtrLabChapter(
+        val chapterTitle: String?,
+        val paragraphs: List<String>,
+        val glossaryTerms: List<String>,
+        val images: List<String>,
+        val serviceUsed: String,
+    )
+
     private suspend fun resolveWtrLabBodyWithService(
         url: String,
         doc: org.jsoup.nodes.Document,
         chapter: LoadJsonResponse.Serie,
         chapterNo: Long,
         service: String,
-    ): List<String>? {
+    ): ResolvedWtrLabChapter? {
+        val payloadJson = org.json.JSONObject().apply {
+            put("translate", service)
+            put("language", "en")
+            put("raw_id", chapter.serieData.rawId)
+            put("chapter_id", chapter.chapter.id)
+            put("chapter_no", chapterNo)
+            put("retry", false)
+            put("force_retry", false)
+        }.toString()
         val postRes = app.post(
             url = "$mainUrl/api/reader/get",
             headers = mapOf(
                 "Accept" to "application/json",
+                "Content-Type" to "application/json",
+                "Origin" to mainUrl,
                 "Referer" to url,
             ),
-            data = mapOf(
-                "chapter_id" to chapter.chapter.id.toString(),
-                "chapter_no" to chapterNo.toString(),
-                "force_retry" to "false",
-                "language" to "en",
-                "raw_id" to chapter.serieData.rawId.toString(),
-                "retry" to "false",
-                "translate" to service,
-            ),
+            requestBody = payloadJson.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()),
         )
         val rawBody = postRes.text
         if (postRes.code == 403 || rawBody.contains("turnstile", ignoreCase = true) ||
@@ -370,6 +573,9 @@ object WtrLabProvider : MainAPI() {
             )
         }
 
+        val chapterTitle = json.optJSONObject("chapter")?.optString("title", "")?.trim()
+            ?.takeIf { it.isNotBlank() && it != "null" }
+
         // Current WTR-LAB API often returns a content_url JSON endpoint instead of inline body
         val contentUrl = json.optString("content_url", "")
             .ifBlank { json.optJSONObject("data")?.optString("content_url", "").orEmpty() }
@@ -390,49 +596,134 @@ object WtrLabProvider : MainAPI() {
 
         val dataObj = payloadObj.optJSONObject("data")
         val innerDataObj = dataObj?.optJSONObject("data")
+        val glossaryObj = innerDataObj?.optJSONObject("glossary_data")
+            ?: dataObj?.optJSONObject("glossary_data")
+            ?: payloadObj.optJSONObject("glossary_data")
+        val termsArray = glossaryObj?.optJSONArray("terms")
+        val glossaryTerms = buildList {
+            if (termsArray != null) {
+                for (i in 0 until termsArray.length()) {
+                    val entry = termsArray.opt(i)
+                    val term = when (entry) {
+                        is org.json.JSONArray -> entry.optString(0, "")
+                        is String -> entry
+                        else -> ""
+                    }.trim()
+                    add(term)
+                }
+            }
+        }
+
+        val imagesArray = innerDataObj?.optJSONArray("images")
+            ?: dataObj?.optJSONArray("images")
+            ?: payloadObj.optJSONArray("images")
+            ?: json.optJSONArray("images")
+        val images = buildList {
+            if (imagesArray != null) {
+                for (i in 0 until imagesArray.length()) {
+                    val img = imagesArray.optString(i, "").trim()
+                    if (img.isNotBlank() && img != "null") add(fixUrl(img))
+                }
+            }
+        }
+
         val rawBodyField = innerDataObj?.opt("body")
             ?: dataObj?.opt("body")
             ?: payloadObj.opt("body")
 
-        if (rawBodyField is org.json.JSONArray) {
-            return (0 until rawBodyField.length()).mapNotNull { i ->
-                rawBodyField.optString(i, "").takeIf { it.isNotEmpty() }
-            }.takeIf { it.isNotEmpty() }
-        }
-
-        val bodyStr = rawBodyField?.toString()?.trim().orEmpty()
-        if (bodyStr.isBlank() || bodyStr == "null") return null
-
-        if (bodyStr.startsWith("[")) {
-            return runCatching { parseJson<List<String>>(bodyStr) }.getOrNull()?.takeIf { it.isNotEmpty() }
-        }
-
-        return runCatching {
-            decryptContent(bodyStr, cachedAesKey)
-        }.getOrElse { firstError ->
-            var refreshedKey: String? = null
-            val scriptUrls = doc.select("script[src]")
-                .mapNotNull { it.attr("src").trim().takeIf { src -> src.contains("_next/static") } }
-                .take(6)
-            for (scriptUrl in scriptUrls) {
-                val scriptBody = runCatching { app.get(fixUrl(scriptUrl)).text }.getOrNull() ?: continue
-                val candidate = extractWtrLabAesKeyFromSource(scriptBody)
-                if (candidate != null) {
-                    refreshedKey = candidate
-                    break
+        val resolvedParagraphs: List<String>? = when {
+            rawBodyField is org.json.JSONArray -> {
+                (0 until rawBodyField.length()).mapNotNull { i ->
+                    rawBodyField.optString(i, "").takeIf { it.isNotEmpty() }
+                }.takeIf { it.isNotEmpty() }
+            }
+            else -> {
+                val bodyStr = rawBodyField?.toString()?.trim().orEmpty()
+                if (bodyStr.isBlank() || bodyStr == "null") {
+                    null
+                } else if (bodyStr.startsWith("[")) {
+                    runCatching { parseJson<List<String>>(bodyStr) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                } else {
+                    runCatching {
+                        decryptContent(bodyStr, cachedAesKey)
+                    }.getOrElse { firstError ->
+                        var refreshedKey: String? = null
+                        val scriptUrls = doc.select("script[src]")
+                            .mapNotNull { it.attr("src").trim().takeIf { src -> src.contains("_next/static") } }
+                            .take(6)
+                        for (scriptUrl in scriptUrls) {
+                            val scriptBody = runCatching { app.get(fixUrl(scriptUrl)).text }.getOrNull() ?: continue
+                            val candidate = extractWtrLabAesKeyFromSource(scriptBody)
+                            if (candidate != null) {
+                                refreshedKey = candidate
+                                break
+                            }
+                        }
+                        if (refreshedKey != null) {
+                            cachedAesKey = refreshedKey
+                            decryptContent(bodyStr, refreshedKey)
+                        } else {
+                            throw firstError
+                        }
+                    }
                 }
             }
-            if (refreshedKey != null) {
-                cachedAesKey = refreshedKey
-                decryptContent(bodyStr, refreshedKey)
-            } else {
-                throw firstError
-            }
         }
+
+        if (resolvedParagraphs.isNullOrEmpty()) return null
+        val resolvedTitle = chapterTitle
+            ?: dataObj?.optString("title", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+            ?: payloadObj.optString("title", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+        return ResolvedWtrLabChapter(
+            chapterTitle = resolvedTitle,
+            paragraphs = resolvedParagraphs,
+            glossaryTerms = glossaryTerms,
+            images = images,
+            serviceUsed = service,
+        )
+    }
+
+    internal suspend fun translateRawParagraphsIfNeeded(
+        paragraphs: List<String>,
+        glossaryTerms: List<String>,
+        translator: suspend (List<String>, String, String, com.lagradost.quicknovel.util.translation.models.TranslationEngineMode) -> List<String> = { list, from, to, mode ->
+            com.lagradost.quicknovel.util.translation.GoogleTranslateOnline.onlineTranslate(
+                textList = list,
+                from = from,
+                to = to,
+                progress = { _, _ -> },
+                mode = mode,
+            )
+        },
+    ): List<String> {
+        val decoded = paragraphs.map { raw ->
+            val withPlaceholders = resolveWtrLabPlaceholderTokens(raw.trim())
+            resolveWtrLabGlossaryTerms(withPlaceholders, glossaryTerms)
+        }.filter { it.isNotEmpty() }
+
+        if (decoded.isEmpty() || !containsSignificantCjk(decoded)) {
+            return decoded
+        }
+
+        val activeMode = com.lagradost.quicknovel.BaseApplication.context?.let { ctx ->
+            com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.fromPref(
+                com.lagradost.cloudstream4.AppSettings(ctx).reader.translationEngineMode.get()
+            )
+        } ?: com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.ORIGINAL
+
+        return runCatching {
+            val translated = translator(decoded, "zh-CN", "en", activeMode)
+            decoded.mapIndexed { idx, original ->
+                val candidate = translated.getOrNull(idx)?.trim().orEmpty()
+                if (candidate.isNotBlank()) resolveWtrLabGlossaryTerms(candidate, glossaryTerms) else original
+            }
+        }.getOrDefault(decoded)
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val doc = app.get(url).document
+        val pageResponse = app.get(url)
+        checkWtrLabChallenge(pageResponse.code, pageResponse.text, pageResponse.url)
+        val doc = pageResponse.document
         doc.select("script:not([src])").forEach { scriptEl ->
             extractWtrLabAesKeyFromSource(scriptEl.html())?.let { cachedAesKey = it }
         }
@@ -450,9 +741,9 @@ object WtrLabProvider : MainAPI() {
         val chapter = chaptersJson.props.pageProps.serie
         val chapterNo = extractWtrLabChapterNo(chapter.chapter.order, url)
 
-        val servicesToTry = listOfNotNull(defaultService, "web", "ai").distinct()
+        val servicesToTry = listOfNotNull(defaultService, "webplus", "web", "ai").distinct()
         var lastError: Throwable? = null
-        var paragraphs: List<String>? = null
+        var resolved: ResolvedWtrLabChapter? = null
 
         for (service in servicesToTry) {
             try {
@@ -463,8 +754,8 @@ object WtrLabProvider : MainAPI() {
                     chapterNo = chapterNo,
                     service = service,
                 )
-                if (!candidate.isNullOrEmpty()) {
-                    paragraphs = candidate
+                if (candidate != null && candidate.paragraphs.isNotEmpty()) {
+                    resolved = candidate
                     break
                 }
             } catch (e: Throwable) {
@@ -475,16 +766,52 @@ object WtrLabProvider : MainAPI() {
             }
         }
 
-        if (paragraphs != null) {
-            val text = StringBuilder()
-            for (p in paragraphs) {
-                val trimmed = p.trim()
-                if (trimmed.isEmpty()) continue
-                text.append("<p>")
-                text.append(resolveWtrLabPlaceholderTokens(trimmed))
-                text.append("</p>")
+        if (resolved != null) {
+            val finalParagraphs = translateRawParagraphsIfNeeded(
+                paragraphs = resolved.paragraphs,
+                glossaryTerms = resolved.glossaryTerms,
+            )
+            var imageCursor = 0
+            val imageRegex = Regex("""(\[\s*image\s*])""", RegexOption.IGNORE_CASE)
+            val html = StringBuilder()
+
+            resolved.chapterTitle?.let { rawTitle ->
+                val cleanTitle = resolveWtrLabGlossaryTerms(
+                    resolveWtrLabPlaceholderTokens(rawTitle),
+                    resolved.glossaryTerms
+                )
+                if (cleanTitle.isNotBlank()) {
+                    html.append("<h3>").append(escapeWtrLabHtmlText(cleanTitle)).append("</h3>")
+                }
             }
-            val resultHtml = text.toString()
+
+            for (p in finalParagraphs) {
+                if (imageRegex.containsMatchIn(p)) {
+                    val parts = p.split(imageRegex)
+                    html.append("<p>")
+                    var idx = 0
+                    val matcher = imageRegex.findAll(p).toList()
+                    for (part in parts) {
+                        if (part.isNotBlank()) html.append(escapeWtrLabHtmlText(part))
+                        if (idx < matcher.size) {
+                            val imgUrl = resolved.images.getOrNull(imageCursor++)
+                            if (imgUrl != null) {
+                                html.append("<img src=\"").append(escapeWtrLabHtmlAttr(imgUrl)).append("\" />")
+                            }
+                            idx++
+                        }
+                    }
+                    html.append("</p>")
+                } else {
+                    html.append("<p>").append(escapeWtrLabHtmlText(p)).append("</p>")
+                }
+            }
+            while (imageCursor < resolved.images.size) {
+                val extraImg = resolved.images[imageCursor++]
+                html.append("<p><img src=\"").append(escapeWtrLabHtmlAttr(extraImg)).append("\" /></p>")
+            }
+
+            val resultHtml = html.toString()
             if (resultHtml.isNotBlank()) return resultHtml
         }
 
@@ -550,13 +877,14 @@ object WtrLabProvider : MainAPI() {
     )
 
     data class RelatedItem(
-        @JsonProperty("raw_id") val id: Long,
-        @JsonProperty("slug") val slug: String,
-        @JsonProperty("data") val innerData: RelatedInnerData,
+        @JsonProperty("raw_id") val rawId: Long? = null,
+        @JsonProperty("id") val id: Long? = null,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("data") val innerData: RelatedInnerData? = null,
     )
 
     data class RelatedInnerData(
-        @JsonProperty("title") val title: String,
+        @JsonProperty("title") val title: String? = null,
         @JsonProperty("image") val image: String? = null,
     )
 

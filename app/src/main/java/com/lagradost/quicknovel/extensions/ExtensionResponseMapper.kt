@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
  */
 object ExtensionResponseMapper {
     private const val MAX_SEARCH_RESULTS = 100
-    private const val MAX_CHAPTERS = 10_000
+    private const val MAX_CHAPTERS = 25_000
     private const val MAX_TEXT_LENGTH = 100_000
 
     fun parseSearchResults(
@@ -70,20 +70,45 @@ object ExtensionResponseMapper {
         posterHeaders: Map<String, String>? = null,
     ): StreamResponse {
         val item = JSONObject(json)
-        val title = item.safeText("title").ifBlank { item.safeText("name") }
+        val nestedData = item.optJSONObject("data")
+        val nestedNovel = item.optJSONObject("novel")
+        val chaptersJson = item.optJSONArray("chapters")
+            ?: item.optJSONArray("chapterList")
+            ?: item.optJSONArray("chapter_list")
+            ?: nestedData?.optJSONArray("chapters")
+            ?: nestedNovel?.optJSONArray("chapters")
+            ?: throw IllegalArgumentException("Extension response is missing its chapter list.")
+
+        var title = item.safeText("title")
+            .ifBlank { item.safeText("name") }
+            .ifBlank { nestedData?.safeText("title").orEmpty() }
+            .ifBlank { nestedData?.safeText("name").orEmpty() }
+            .ifBlank { nestedNovel?.safeText("title").orEmpty() }
+            .ifBlank { nestedNovel?.safeText("name").orEmpty() }
+
+        if (title.isBlank() && chaptersJson.length() > 0) {
+            val slugSource = item.safeText("requestedPath")
+                .ifBlank { runCatching { URI(requestedUrl).path.orEmpty() }.getOrDefault("") }
+                .trimEnd('/')
+                .substringAfterLast('/')
+                .substringBefore('#')
+                .substringBefore('?')
+            title = slugSource
+                .replace('-', ' ')
+                .replace('_', ' ')
+                .trim()
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { word ->
+                    word.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase() else ch.toString() }
+                }
+        }
         require(title.isNotBlank()) { "Extension response is missing the novel title." }
         val novelUrl = resolveHttpUrl(
             baseUrl,
             item.safeText("url").ifBlank { item.safeText("path").ifBlank { requestedUrl } },
         )
             ?: throw IllegalArgumentException("Extension returned an invalid novel URL.")
-
-        val chaptersJson = item.optJSONArray("chapters")
-            ?: item.optJSONArray("chapterList")
-            ?: item.optJSONArray("chapter_list")
-            ?: item.optJSONObject("data")?.optJSONArray("chapters")
-            ?: item.optJSONObject("novel")?.optJSONArray("chapters")
-            ?: throw IllegalArgumentException("Extension response is missing its chapter list.")
         require(chaptersJson.length() <= MAX_CHAPTERS) {
             "Extension returned too many chapters."
         }

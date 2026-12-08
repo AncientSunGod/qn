@@ -52,6 +52,10 @@ const val EPUB_LANG: String = "reader_epub_lang"
 const val EPUB_VOICE: String = "reader_epub_voice"
 const val EPUB_READER_TYPE: String = "reader_reader_type"
 const val EPUB_SHOW_READER_PROGRESS: String = "reader_epub_show_progress"
+const val EPUB_PROGRESS_WHOLE_BOOK: String = "reader_epub_progress_whole_book"
+const val EPUB_PROGRESS_HEIGHT_DP: String = "reader_epub_progress_height_dp"
+const val EPUB_PROGRESS_ROUNDED: String = "reader_epub_progress_rounded"
+const val EPUB_PROGRESS_COLOR: String = "reader_epub_progress_color"
 const val EPUB_AUTO_SCROLL_SPEED: String = "reader_epub_auto_scroll_speed"
 const val TOTAL_READING_TIME_MS: String = "reader_total_reading_time_ms"
 const val EPUB_CURRENT_POSITION: String = "reader_epub_position"
@@ -66,6 +70,10 @@ const val RESULT_BOOKMARK: String = "result_bookmarked"
 const val RESULT_BOOKMARK_STATE: String = "result_bookmarked_state"
 const val HISTORY_FOLDER: String = "result_history"
 const val CURRENT_TAB : String = "current_tab"
+const val DOWNLOAD_SETTINGS: String = "download_settings"
+const val LIBRARY_CUSTOM_CATEGORIES: String = "library_custom_categories"
+const val LIBRARY_CATEGORIES_ORDER: String = "library_categories_order"
+const val LIBRARY_CATEGORY_ASSIGNMENTS: String = "library_category_assignments"
 /** When inserting many keys use this function, this is because apply for every key is very expensive on memory */
 data class Editor(
     val editor : SharedPreferences.Editor
@@ -95,7 +103,6 @@ data class Editor(
 
     fun apply() {
         editor.apply()
-        System.gc()
     }
 }
 

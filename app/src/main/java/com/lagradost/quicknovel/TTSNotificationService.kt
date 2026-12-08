@@ -61,12 +61,18 @@ class TTSNotificationService : Service() {
 
         val viewModel : ReadActivityViewModel? = viewModel
         if (viewModel == null) {
-            startForeground(
-                TTSNotifications.TTS_NOTIFICATION_ID, TTSNotifications.createNotification(
-                    "Unknown", txt(""), null,
-                    TTSHelper.TTSStatus.IsRunning, this
-                )
-            )
+            TTSNotifications.createNotification(
+                "Text-to-Speech", txt(""), null,
+                TTSHelper.TTSStatus.IsRunning, this
+            )?.let { fallbackNotification ->
+                startForeground(TTSNotifications.TTS_NOTIFICATION_ID, fallbackNotification)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
             stopSelf()
             return
         }
@@ -133,18 +139,34 @@ class TTSNotificationService : Service() {
         // start() and MediaButtonReceiver both use startForegroundService(), so every command, not
         // only the one that created the service, has to reach startForeground(). If the service is
         // not in the foreground at that point, the system crashes the app 30 seconds later.
+        val activeViewModel = viewModel
+        val activeSession = TTSNotifications.mediaSession
         try {
             val notification = TTSNotifications.lastNotification
                 ?: TTSNotifications.createNotification(
-                    "Unknown", txt(""), null, TTSHelper.TTSStatus.IsRunning, this
+                    activeViewModel?.book?.title() ?: "Text-to-Speech",
+                    txt(""),
+                    activeViewModel?.book?.poster(),
+                    activeViewModel?.currentTTSStatus ?: TTSHelper.TTSStatus.IsPaused,
+                    this
                 )
-            startForeground(TTSNotifications.TTS_NOTIFICATION_ID, notification)
+            if (notification != null) {
+                startForeground(TTSNotifications.TTS_NOTIFICATION_ID, notification)
+            }
         } catch (t: Throwable) {
             logError(t)
         }
-        TTSNotifications.mediaSession?.let {
-            MediaButtonReceiver.handleIntent(it, intent)
+        if (activeViewModel == null || activeSession == null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
+            stopSelf()
+            return START_NOT_STICKY
         }
+        MediaButtonReceiver.handleIntent(activeSession, intent)
         if (intent == null) return START_NOT_STICKY
         return START_STICKY
     }

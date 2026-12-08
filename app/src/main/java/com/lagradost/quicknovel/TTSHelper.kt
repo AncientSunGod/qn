@@ -38,21 +38,41 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
     private val intentFilter = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
     private val myNoisyAudioStreamReceiver = BecomingNoisyReceiver()
 
+    @Volatile
+    private var pausedByTransientFocusLoss = false
+
     //private var mediaSession: MediaSessionCompat
     private var focusRequest: AudioFocusRequest? = null
     private val myAudioFocusListener =
-        AudioManager.OnAudioFocusChangeListener {
-            val pause =
-                when (it) {
-                    AudioManager.AUDIOFOCUS_GAIN -> false
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE -> false
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT -> false
-                    else -> true
+        AudioManager.OnAudioFocusChangeListener { focusChange ->
+            when (focusChange) {
+                AudioManager.AUDIOFOCUS_GAIN,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE,
+                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK -> {
+                    if (pausedByTransientFocusLoss) {
+                        pausedByTransientFocusLoss = false
+                        event(TTSHelper.TTSActionType.Resume)
+                    }
                 }
-            if (pause) {
-                event(TTSHelper.TTSActionType.Pause)
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    if (event(TTSHelper.TTSActionType.Pause)) {
+                        pausedByTransientFocusLoss = true
+                    }
+                }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    // Brief chime/notification: keep reading smoothly instead of hard stopping TTS.
+                }
+                AudioManager.AUDIOFOCUS_LOSS -> {
+                    pausedByTransientFocusLoss = false
+                    event(TTSHelper.TTSActionType.Pause)
+                }
             }
         }
+
+    fun clearTransientFocusPause() {
+        pausedByTransientFocusLoss = false
+    }
     private var isRegistered = false
     private var tts: TextToSpeech? = null
     private var TTSQueue: Pair<TTSHelper.TTSLine, Int>? = null
@@ -251,8 +271,9 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
     fun register() {
         if (isRegistered) return
         isRegistered = true
-        context.registerReceiver(myNoisyAudioStreamReceiver, intentFilter)
-        context.requestAudioFocus(focusRequest)
+        pausedByTransientFocusLoss = false
+        runCatching { context.registerReceiver(myNoisyAudioStreamReceiver, intentFilter) }
+        context.requestAudioFocus(focusRequest, myAudioFocusListener)
     }
 
     fun release() {
@@ -270,8 +291,9 @@ class TTSSession(val context: Context, event: (TTSHelper.TTSActionType) -> Boole
     fun unregister() {
         if (!isRegistered) return
         isRegistered = false
-        context.unregisterReceiver(myNoisyAudioStreamReceiver)
-        context.unRequestAudioFocus(focusRequest)
+        pausedByTransientFocusLoss = false
+        runCatching { context.unregisterReceiver(myNoisyAudioStreamReceiver) }
+        context.unRequestAudioFocus(focusRequest, myAudioFocusListener)
     }
 
     init {
@@ -551,7 +573,7 @@ object TTSHelper {
         return loc
     }
 
-    fun preParseHtml(text: String, authorNotes: Boolean): String {
+    fun preParseHtml(text: String, authorNotes: Boolean, cleanerMode: Boolean = false): String {
         val document = Jsoup.parse(text)
 
         // REMOVE USELESS STUFF THAT WONT BE USED IN A NORMAL TXT
@@ -571,6 +593,24 @@ object TTSHelper {
 
         if (!authorNotes) {
             document.select("div.qnauthornotecontainer").remove()
+        }
+
+        if (cleanerMode) {
+            document.select("iframe, ins, form, button, nav, footer, .ads, .advertisement, .ad-container, [id*='adsense'], [class*='ad-slot'], [class*='promo']").remove()
+            document.select("p, div, span").forEach { el ->
+                if (el.childrenSize() == 0) {
+                    val txt = el.text().trim()
+                    if (txt.equals("Previous Chapter", ignoreCase = true) ||
+                        txt.equals("Next Chapter", ignoreCase = true) ||
+                        txt.equals("Sponsored Content", ignoreCase = true) ||
+                        txt.contains("If you find any errors", ignoreCase = true) ||
+                        txt.contains("Read latest chapters at", ignoreCase = true) ||
+                        txt.contains("Support us on Patreon", ignoreCase = true)
+                    ) {
+                        el.remove()
+                    }
+                }
+            }
         }
 
         return document.html()

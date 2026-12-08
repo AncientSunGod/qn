@@ -52,6 +52,8 @@ internal object CrashLog {
         File(File(context.applicationContext.filesDir, DIRECTORY), LATEST_FILE)
             .takeIf { it.isFile && it.length() > 0L }
 
+    private const val MAX_LATEST_BYTES = 192 * 1024L
+
     private fun write(
         context: Context,
         label: String,
@@ -65,13 +67,23 @@ internal object CrashLog {
         val target = File(directory, LATEST_FILE)
         val writer = StringWriter()
         error.printStackTrace(PrintWriter(writer))
+        val rt = Runtime.getRuntime()
+        val usedMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)
+        val maxMb = rt.maxMemory() / (1024L * 1024L)
+        val engineMode = runCatching {
+            com.lagradost.cloudstream4.AppSettings(context).reader.translationEngineMode.get()
+        }.getOrDefault("unknown")
+
         val report = buildString {
             appendLine("QuickNovel diagnostic report")
             appendLine("Type: $label")
             appendLine("Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())}")
+            appendLine("Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("App ID: ${context.packageName}")
             appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Memory: ${usedMb}MiB / ${maxMb}MiB")
+            appendLine("Translation engine: $engineMode")
             appendLine("Thread: ${thread.name}")
             appendLine("Reader context: $runtimeContext")
             appendLine()
@@ -80,7 +92,8 @@ internal object CrashLog {
         }
 
         synchronized(this) {
-            if (replace && target.exists()) {
+            val shouldRotate = target.exists() && (replace || target.length() > MAX_LATEST_BYTES)
+            if (shouldRotate) {
                 for (index in MAX_LOGS - 1 downTo 1) {
                     val from = File(directory, "crash-$index.txt")
                     val to = File(directory, "crash-${index + 1}.txt")

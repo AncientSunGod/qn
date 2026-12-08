@@ -186,6 +186,13 @@ fun <T, V> Resource<T>?.letInner(transform: (T) -> V): V? {
 
 
 fun throwableToMessage(throwable: Throwable): String {
+    com.lagradost.quicknovel.network.CloudflareChallengeManager
+        .findCloudflareChallenge(throwable)
+        ?.let { challenge ->
+            return challenge.message?.takeIf { it.isNotBlank() }
+                ?: "Verification required for ${challenge.host}. Tap 'Open verification' to continue."
+        }
+
     return when (throwable) {
         is MLException -> {
             safeFailMessage(throwable)
@@ -209,7 +216,16 @@ fun throwableToMessage(throwable: Throwable): String {
         }
 
         is ErrorLoadingException -> {
-            throwable.message ?: "Error loading, try again later."
+            val cause = throwable.cause
+            if (cause != null && cause !== throwable) {
+                com.lagradost.quicknovel.network.CloudflareChallengeManager
+                    .findCloudflareChallenge(cause)
+                    ?.let { challenge ->
+                        return challenge.message?.takeIf { it.isNotBlank() }
+                            ?: "Verification required for ${challenge.host}. Tap 'Open verification' to continue."
+                    }
+            }
+            throwable.message?.takeIf { it.isNotBlank() } ?: "Error loading, try again later."
         }
 
         is NotImplementedError -> {
@@ -220,7 +236,26 @@ fun throwableToMessage(throwable: Throwable): String {
             (throwable.message ?: "SSLHandshakeException") + "\nTry again later."
         }
 
-        else -> safeFailMessage(throwable)
+        is IllegalStateException -> {
+            val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: throwable.message?.takeIf { it.isNotBlank() }
+            if (msg != null && (msg.startsWith("LNReader extension") || msg.contains("Cloudflare", ignoreCase = true) || msg.contains("verification", ignoreCase = true))) {
+                msg
+            } else {
+                msg ?: safeFailMessage(throwable)
+            }
+        }
+
+        else -> {
+            val root = throwable.cause
+            if (root is SocketTimeoutException) {
+                "Connection Timeout\nPlease try again later."
+            } else if (root is UnknownHostException || root is ConnectException) {
+                "Cannot connect to server, try again later."
+            } else {
+                safeFailMessage(throwable)
+            }
+        }
     }
 }
 

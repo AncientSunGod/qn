@@ -28,6 +28,7 @@ import android.view.View.LAYOUT_DIRECTION_LTR
 import android.view.View.LAYOUT_DIRECTION_RTL
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
+import android.widget.Toast
 import android.widget.Toast.LENGTH_LONG
 import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
@@ -246,6 +247,29 @@ object UIHelper {
                     showToast(R.string.clipboard_unknown_error, LENGTH_LONG)
                 }
             }
+        }
+    }
+
+    internal fun normalizeNovelTitleForCopy(title: String): String {
+        return title.replace(Regex("\\s+"), " ").trim()
+    }
+
+    fun copyNovelTitle(targetContext: Context?, title: String) {
+        val ctx = targetContext ?: context ?: return
+        val normalizedTitle = normalizeNovelTitleForCopy(title)
+        if (normalizedTitle.isEmpty()) return
+        try {
+            val manager = ctx.getSystemService<ClipboardManager>()
+            if (manager == null) {
+                showToast(R.string.clipboard_unknown_error, LENGTH_LONG)
+                return
+            }
+            val clip = ClipData.newPlainText(ctx.getString(R.string.copy_novel_name), normalizedTitle)
+            manager.setPrimaryClip(clip)
+            Toast.makeText(ctx, R.string.novel_name_copied, Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            Log.e("ClipboardService", "$t")
+            showToast(R.string.clipboard_unknown_error, LENGTH_LONG)
         }
     }
 
@@ -573,25 +597,33 @@ object UIHelper {
         )
     }
 
-    fun Context.requestAudioFocus(focusRequest: AudioFocusRequest?) {
+    fun Context.requestAudioFocus(
+        focusRequest: AudioFocusRequest?,
+        listener: AudioManager.OnAudioFocusChangeListener? = null,
+    ) {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioManager.requestAudioFocus(focusRequest)
         } else {
-            val audioManager: AudioManager =
-                getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            @Suppress("DEPRECATION")
             audioManager.requestAudioFocus(
-                null,
+                listener,
                 AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                AudioManager.AUDIOFOCUS_GAIN
             )
         }
     }
 
-    fun Context.unRequestAudioFocus(focusRequest: AudioFocusRequest?) {
+    fun Context.unRequestAudioFocus(
+        focusRequest: AudioFocusRequest?,
+        listener: AudioManager.OnAudioFocusChangeListener? = null,
+    ) {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && focusRequest != null) {
-            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             audioManager.abandonAudioFocusRequest(focusRequest)
+        } else if (listener != null) {
+            @Suppress("DEPRECATION")
+            audioManager.abandonAudioFocus(listener)
         }
     }
 

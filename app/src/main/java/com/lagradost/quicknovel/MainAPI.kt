@@ -46,6 +46,7 @@ abstract class MainAPI {
     open val tags: List<Pair<String, String>> = listOf()
 
     open val iconId: Int? = null
+    open val iconUrl: String? = null
     open val iconBackgroundId: Int = R.color.primaryGrayBackground
 
     open suspend fun loadMainPage(
@@ -96,10 +97,14 @@ abstract class MainAPI {
 class ErrorLoadingException(message: String? = null, cause: Throwable? = null) : Exception(message, cause)
 
 fun MainAPI.fixUrlNull(url: String?): String? {
-    if (url.isNullOrEmpty()) {
+    val trimmed = url?.trim()
+    if (trimmed.isNullOrEmpty() ||
+        trimmed.equals("null", ignoreCase = true) ||
+        trimmed.equals("undefined", ignoreCase = true)
+    ) {
         return null
     }
-    return fixUrl(url)
+    return fixUrl(trimmed)
 }
 
 fun MainAPI.fixUrl(url: String): String {

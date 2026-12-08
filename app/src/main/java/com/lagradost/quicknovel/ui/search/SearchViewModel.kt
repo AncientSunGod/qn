@@ -47,6 +47,8 @@ class SearchViewModel : ViewModel() {
         //showToast(card.name)
     }
 
+    private val searchListLock = Any()
+
     var ongoingSearchJob : Job? = null
 
     fun search(query: String) {
@@ -74,21 +76,25 @@ class SearchViewModel : ViewModel() {
             repos.filter { a ->
                 (providersActive.isEmpty() || providersActive.contains(a.name))
             }.amap { a ->
-                if(!isActive) return@amap
-                currentList.add(OnGoingSearch(a.name, a.search(query)))
-                if (localSearchCounter == searchCounter) {
-                    _currentSearch.postValue(currentList)
+                if (!isActive || localSearchCounter != searchCounter) return@amap
+                val entry = OnGoingSearch(a.name, a.search(query))
+                if (!isActive || localSearchCounter != searchCounter) return@amap
+                val snapshot = synchronized(searchListLock) {
+                    currentList.add(entry)
+                    ArrayList(currentList)
                 }
+                _currentSearch.postValue(snapshot)
             }
-            if(!isActive) return@ioSafe
+            if (!isActive || localSearchCounter != searchCounter) return@ioSafe
 
-            _currentSearch.postValue(currentList)
-
-            if (localSearchCounter != searchCounter) return@ioSafe
+            val completedList = synchronized(searchListLock) {
+                ArrayList(currentList)
+            }
+            _currentSearch.postValue(completedList)
 
             val list = ArrayList<SearchResponse>()
             val nestedList =
-                currentList.map { it.data }
+                completedList.map { it.data }
                     .filterIsInstance<Resource.Success<List<SearchResponse>>>()
                     .map { it.value }
 
@@ -105,7 +111,7 @@ class SearchViewModel : ViewModel() {
                 if (added == 0) break
                 index++
             }
-            if(!isActive) return@ioSafe
+            if (!isActive || localSearchCounter != searchCounter) return@ioSafe
 
             _searchResponse.postValue(Resource.Success(list))
         }

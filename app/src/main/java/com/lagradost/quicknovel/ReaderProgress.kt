@@ -56,6 +56,15 @@ internal fun resolveEffectiveReaderProgress(
     )
 }
 
+internal fun resolveActiveProgressChapterIndex(
+    itemIndices: List<Int>,
+    firstVisiblePosition: Int,
+    fallbackChapterIndex: Int,
+): Int {
+    if (firstVisiblePosition !in itemIndices.indices) return fallbackChapterIndex
+    return itemIndices[firstVisiblePosition]
+}
+
 /**
  * Computes NeoQN-style chapter reading progress in [0f, 1f] for the active chapter.
  * Returns null when the adapter does not currently contain items for the active chapter
@@ -104,4 +113,65 @@ internal fun calculateNeoQnChapterProgress(
     return (((safeFirstVisible - firstPos) + subItemOffset) / range).coerceIn(0f, 1f)
 }
 
+internal fun calculateWholeBookReadingProgress(
+    currentChapterIndex: Int,
+    chapterCount: Int,
+    withinChapterProgress: Float?,
+): Float? {
+    if (withinChapterProgress == null) return null
+    if (chapterCount <= 0) return withinChapterProgress.coerceIn(0f, 1f)
+    if (currentChapterIndex < 0) return 0f
+    val safeIndex = currentChapterIndex.coerceIn(0, chapterCount - 1)
+    val safeWithin = withinChapterProgress.coerceIn(0f, 1f)
+    return ((safeIndex.toFloat() + safeWithin) / chapterCount.toFloat()).coerceIn(0f, 1f)
+}
 
+internal fun calculateProgressTrackBottomMargin(
+    isOverlayVisible: Boolean,
+    measuredOverlayHeight: Int,
+    minOverlayHeight: Int,
+    bottomInset: Int,
+    progressGapPx: Int,
+): Int {
+    val safeBottom = bottomInset.coerceAtLeast(0)
+    val safeGap = progressGapPx.coerceAtLeast(0)
+    return if (isOverlayVisible) {
+        val overlayHeight = maxOf(
+            measuredOverlayHeight.coerceAtLeast(0),
+            minOverlayHeight.coerceAtLeast(0) + safeBottom,
+        )
+        overlayHeight + safeGap
+    } else {
+        safeBottom + safeGap
+    }
+}
+
+internal fun calculateReaderBottomOverlayHeight(
+    isOverlayVisible: Boolean,
+    measuredOverlayHeight: Int,
+    minOverlayHeight: Int,
+    bottomInset: Int,
+    isProgressBarVisible: Boolean,
+    progressExtraPaddingPx: Int,
+    progressOnlyHeightPx: Int,
+    topSafetyGapPx: Int = 0,
+): Int {
+    val safeBottom = bottomInset.coerceAtLeast(0)
+    val safeGap = topSafetyGapPx.coerceAtLeast(0)
+    val base = when {
+        isOverlayVisible && isProgressBarVisible -> {
+            val overlayHeight = maxOf(
+                measuredOverlayHeight.coerceAtLeast(0),
+                minOverlayHeight.coerceAtLeast(0) + safeBottom,
+            )
+            overlayHeight + progressExtraPaddingPx.coerceAtLeast(0)
+        }
+        isOverlayVisible -> {
+            val minHeight = minOverlayHeight.coerceAtLeast(0) + safeBottom
+            maxOf(measuredOverlayHeight.coerceAtLeast(0), minHeight)
+        }
+        isProgressBarVisible -> progressOnlyHeightPx.coerceAtLeast(0) + safeBottom
+        else -> safeBottom
+    }
+    return if (isOverlayVisible || isProgressBarVisible) base + safeGap else base
+}

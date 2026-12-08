@@ -13,6 +13,7 @@ object NovelManiaProvider : MainAPI() {
     override val iconBackgroundId = R.color.white
     override val lang = "pt-pt"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
 
     override suspend fun loadMainPage(
         page: Int,

@@ -34,29 +34,15 @@ class SettingsFragment : BaseComposeFragment(), SearchableSettings by SettingScr
             stringResource(R.string.locale_key),
             "en",
         ).collectAsState()
-        val theme by store.getString(
-            stringResource(R.string.theme_key),
-            "AmoledLight",
-        ).collectAsState()
-        val color by store.getString(
-            stringResource(R.string.primary_color_key),
-            "Normal",
-        ).collectAsState()
 
         //val context = LocalContext.current
         //val scope = currentRecomposeScope
 
         LaunchedEffectSkipFirst(locale) {
-            //setLocale(context, locale)
-            //scope.invalidate()
             activity?.recreate()
         }
-        LaunchedEffectSkipFirst(theme) {
-            activity?.recreate()
-        }
-        LaunchedEffectSkipFirst(color) {
-            activity?.recreate()
-        }
+        // Compose screens observe AppSettings.ui.theme and primaryColor reactively via
+        // CloudStreamThemeAppSettings; avoid recreating the host Activity on color/theme picks.
         super.Content()
     }
 

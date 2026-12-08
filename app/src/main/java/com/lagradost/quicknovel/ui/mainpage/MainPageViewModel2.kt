@@ -25,11 +25,15 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeoutException
 
 @Immutable
 data class MainPageState(
@@ -140,9 +144,10 @@ class MainPageViewModel2(
     }
 
     private val expandMutex = Mutex()
+    private var expandJob: Job? = null
 
     init {
-        viewModelScope.launch {
+        expandJob = viewModelScope.launch {
             expand()
         }
     }
@@ -190,12 +195,19 @@ class MainPageViewModel2(
             }
 
             val nextPage = from.page + 1
-            api.loadMainPageResult(
-                page = nextPage,
-                mainCategory = mainCategory?.second,
-                tag = tag?.second,
-                orderBy = orderBy?.second
-            ).onFailure { error ->
+            val pageResult = try {
+                withTimeout(20_000L) {
+                    api.loadMainPageResult(
+                        page = nextPage,
+                        mainCategory = mainCategory?.second,
+                        tag = tag?.second,
+                        orderBy = orderBy?.second
+                    )
+                }
+            } catch (_: TimeoutCancellationException) {
+                Result.failure(TimeoutException("${api.name} timed out"))
+            }
+            pageResult.onFailure { error ->
                 if (error is CancellationException) {
                     return@withContext
                 }
@@ -288,15 +300,15 @@ class MainPageViewModel2(
             }
 
             is MainPageAction.Expand -> {
-                if (state.value.filter.loading || state.value.filter.endReached) return
-                viewModelScope.launch {
+                if (state.value.filter.loading || state.value.filter.endReached || expandJob?.isActive == true) return
+                expandJob = viewModelScope.launch {
                     expand()
                 }
             }
 
             MainPageAction.Refresh -> {
-                if (state.value.filter.loading) return
-                viewModelScope.launch {
+                expandJob?.cancel()
+                expandJob = viewModelScope.launch {
                     refresh()
                 }
             }
@@ -341,7 +353,8 @@ class MainPageViewModel2(
                         ), dialog = null
                     )
                 }
-                viewModelScope.launch {
+                expandJob?.cancel()
+                expandJob = viewModelScope.launch {
                     expand()
                 }
             }

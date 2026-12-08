@@ -111,7 +111,7 @@ class WebViewResolver(
         referer: String? = null,
         method: String = "GET",
     ): String? {
-        CookiesUtils.clearCookiesForHost(url.toHttpUrl())
+        CookiesUtils.clearClearanceCookiesForHost(url.toHttpUrl())
         return resolveUsingWebView(
             request = requestCreator(method, url, referer = referer)
         ).first as? String
@@ -345,6 +345,24 @@ class WebViewResolver(
                             """.trimIndent()
                             view?.evaluateJavascript(script, null)
                         }
+                    }
+
+                    @android.annotation.SuppressLint("NewApi")
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: android.webkit.RenderProcessGoneDetail?,
+                    ): Boolean {
+                        stabilityJob?.cancel()
+                        runCatching {
+                            (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                            view?.stopLoading()
+                            view?.destroy()
+                        }
+                        if (webView === view) {
+                            webView = null
+                        }
+                        deferredResponse.complete(null to extraRequestList)
+                        return true
                     }
                 }
                 webView?.loadUrl(url, headers.toMap())

@@ -8,7 +8,7 @@ import org.jsoup.nodes.Document
 
 object RanobesProvider : MainAPI() {
     override val name = "Ranobes"
-    override val mainUrl = "https://ranobes.net"
+    override val mainUrl = "https://ranobes.top"
     override val hasMainPage = true
     override val iconId = R.drawable.icon_ranobes
     override val iconBackgroundId = R.color.white

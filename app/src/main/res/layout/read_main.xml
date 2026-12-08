@@ -365,12 +365,14 @@
         <FrameLayout
                 android:id="@+id/reader_progress_container"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
+                android:layout_height="3dp"
                 android:layout_gravity="bottom"
                 android:layout_marginStart="20dp"
                 android:layout_marginEnd="20dp"
-                android:layout_marginBottom="10dp"
+                android:layout_marginBottom="4dp"
                 android:background="#26808080"
+                android:clipToOutline="true"
+                android:outlineProvider="background"
                 android:visibility="gone"
                 tools:visibility="visible">
 
@@ -378,7 +380,7 @@
                     android:id="@+id/reader_reading_progress_fill"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:alpha="0.9"
+                    android:alpha="0.95"
                     android:background="?attr/colorAccent"
                     android:scaleX="0"
                     android:transformPivotX="0dp" />
@@ -386,7 +388,7 @@
 
         <LinearLayout
                 android:background="@drawable/spatial_glass_card"
-                android:elevation="8dp"
+                android:elevation="0dp"
                 android:outlineProvider="background"
                 android:orientation="vertical"
                 android:visibility="gone"
@@ -547,7 +549,7 @@
                 android:layout_marginTop="12dp"
                 android:id="@+id/read_toolbar_holder"
                 android:background="@drawable/spatial_glass_card"
-                android:elevation="10dp"
+                android:elevation="0dp"
                 android:outlineProvider="background"
                 app:elevation="0dp">
 

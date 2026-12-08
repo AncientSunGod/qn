@@ -1443,4 +1443,164 @@ class ExtensionJsRuntimeTest {
         }
     }
 
+    @Test
+    fun executesRealFenrirRealmBundleUuidChapterParsing() {
+        val source = javaClass.getResourceAsStream("/lnreader/fenrirrealm.js")!!
+            .bufferedReader()
+            .use { it.readText() }
+        val (extension, file) = extension(source)
+        val fenrirExt = extension.copy(id = "fenrir-real-test", site = "https://fenrirealm.com")
+        try {
+            val chapterResult = ExtensionJsRuntime.execute(
+                extension = fenrirExt,
+                operation = "parseChapter",
+                argumentsJson = """["my-novel/vol-1/chapter-1~~uuid-abc-123"]""",
+                testRequestOverride = { url, method, _, _ ->
+                    when (url) {
+                        "https://fenrirealm.com/api/read-token" -> {
+                            assertEquals("POST", method)
+                            ExtensionHttpClient.TextResponse(
+                                url = url,
+                                statusCode = 200,
+                                contentType = "application/json",
+                                body = """{"active":true,"token":"tok.sig","expires_at":9999999999}""",
+                            )
+                        }
+                        "https://fenrirealm.com/api/new/v2/chapters/uuid-abc-123" -> ExtensionHttpClient.TextResponse(
+                            url = url,
+                            statusCode = 200,
+                            contentType = "application/json",
+                            body = """{"id":10,"content_format":"html","content":"<p>Clean Fenrir body</p><span aria-hidden='true'>trap</span>"}""",
+                        )
+                        else -> throw AssertionError("Unexpected Fenrir request: $url")
+                    }
+                },
+            ).getOrThrow()
+
+            val html = org.json.JSONTokener(chapterResult.json).nextValue() as String
+            assertTrue(html.contains("Clean Fenrir body"))
+            assertTrue(!html.contains("trap"))
+        } finally {
+            ExtensionJsRuntime.clearSessionStorage(fenrirExt.id)
+            file.delete()
+        }
+    }
+
+    @Test
+    fun executesRealNovelFireV3BundleParseNovelAndParseChapter() {
+        val source = javaClass.getResourceAsStream("/lnreader/official/novelfire-v3.js")!!
+            .bufferedReader()
+            .use { it.readText() }
+        val (extension, file) = extension(source)
+        val nfExt = extension.copy(id = "novelfire-real-test", site = "https://novelfire.net/")
+        try {
+            val novelResult = ExtensionJsRuntime.execute(
+                extension = nfExt,
+                operation = "parseNovel",
+                argumentsJson = """["book/test-novel"]""",
+                testRequestOverride = { url, _, _, _ ->
+                    when {
+                        url == "https://novelfire.net/book/test-novel" -> ExtensionHttpClient.TextResponse(
+                            url = url,
+                            statusCode = 200,
+                            contentType = "text/html",
+                            body = """
+                                <html><body>
+                                  <div id="novel-report" report-post_id="4200"></div>
+                                  <h1 class="novel-title">Novel Fire Chronicle</h1>
+                                  <div class="cover"><img data-src="https://novelfire.net/covers/test.jpg" alt="Novel Fire Chronicle" /></div>
+                                  <div class="author"><span class="property-item"><span>Test Author</span></span></div>
+                                  <div class="categories"><span class="property-item">Fantasy</span></div>
+                                  <div class="summary"><div class="content"><p>Great summary.</p></div></div>
+                                  <div class="header-stats"><span class="ongoing">Ongoing</span><span><i class="icon-book-open"></i> 2 Chapters</span></div>
+                                  <span class="nub">4.7</span>
+                                </body></html>
+                            """.trimIndent(),
+                        )
+                        url.startsWith("https://novelfire.net/ajax/listChapterDataAjax") -> ExtensionHttpClient.TextResponse(
+                            url = url,
+                            statusCode = 200,
+                            contentType = "application/json",
+                            body = """{"data":[{"title":"Chapter 1: Awakening","slug":"chapter-1","n_sort":1},{"title":"Chapter 2: Trial","slug":"chapter-2","n_sort":2}]}""",
+                        )
+                        else -> throw AssertionError("Unexpected NovelFire request: $url")
+                    }
+                },
+            ).getOrThrow()
+
+            val novel = org.json.JSONObject(novelResult.json)
+            assertEquals("Novel Fire Chronicle", novel.getString("name"))
+            assertEquals("Test Author", novel.getString("author"))
+            val chapters = novel.getJSONArray("chapters")
+            assertEquals(2, chapters.length())
+            assertEquals("book/test-novel/chapter-1", chapters.getJSONObject(0).getString("path"))
+
+            val chapterResult = ExtensionJsRuntime.execute(
+                extension = nfExt,
+                operation = "parseChapter",
+                argumentsJson = """["book/test-novel/chapter-1"]""",
+                testRequestOverride = { url, _, _, _ ->
+                    assertEquals("https://novelfire.net/book/test-novel/chapter-1", url)
+                    ExtensionHttpClient.TextResponse(
+                        url = url,
+                        statusCode = 200,
+                        contentType = "text/html",
+                        body = """<div id="content"><p>Chapter body text.</p><nfabcdef>hidden trap</nfabcdef></div>""",
+                    )
+                },
+            ).getOrThrow()
+
+            val html = org.json.JSONTokener(chapterResult.json).nextValue() as String
+            assertTrue(html.contains("Chapter body text."))
+            assertTrue(html.contains("<p>Chapter body text.</p>"))
+        } finally {
+            ExtensionJsRuntime.clearSessionStorage(nfExt.id)
+            file.delete()
+        }
+    }
+
+    @Test
+    fun repeatedCheerioLoadCallsBeyondCacheCapacityRemainStable() {
+        val (extension, file) = extension(
+            "var cheerio = require('cheerio'); " +
+                "module.exports = { searchNovels: function() { " +
+                "var last = ''; " +
+                "for (var i = 0; i < 85; i++) { " +
+                "  var $ = cheerio.load('<p data-i=\"' + i + '\">Item ' + i + '</p>'); " +
+                "  last = $('p').text(); " +
+                "} " +
+                "return [{ name: last, path: '/ok' }]; } };"
+        )
+        try {
+            val result = ExtensionJsRuntime.execute(extension, "searchNovels", "[]").getOrThrow()
+            val item = JSONArray(result.json).getJSONObject(0)
+            assertEquals("Item 84", item.getString("name"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun supportsHtmlparser2ParserPauseToStopParsingTrailingTags() {
+        val (extension, file) = extension(
+            "var Parser = require('htmlparser2').Parser; " +
+                "module.exports = { searchNovels: function() { " +
+                "var chunks = []; " +
+                "var parser = new Parser({ " +
+                "  ontext: function(t) { chunks.push(t); }, " +
+                "  onclosetag: function(name) { if (name === 'p') parser.pause(); } " +
+                "}); " +
+                "parser.parseComplete('<p>First</p><p>Second</p>'); " +
+                "return [{ name: chunks.join('|'), path: '/ok' }]; } };"
+        )
+        try {
+            val result = ExtensionJsRuntime.execute(extension, "searchNovels", "[]").getOrThrow()
+            val item = JSONArray(result.json).getJSONObject(0)
+            assertEquals("First", item.getString("name"))
+        } finally {
+            file.delete()
+        }
+    }
+
 }
+

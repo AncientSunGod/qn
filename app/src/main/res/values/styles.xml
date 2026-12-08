@@ -60,7 +60,7 @@
         <item name="primaryBlackBackground">@color/primaryBlackBackground</item>
         <item name="iconGrayBackground">@color/iconGrayBackground</item>
         <item name="boxItemBackground">@color/boxItemBackground</item>
-        <item name="floatingNavBackground">#D918181C</item>
+        <item name="floatingNavBackground">#7A18181C</item>
         <item name="floatingNavStroke">#4DFFFFFF</item>
         <item name="iconColor">?attr/textColor</item>
         <item name="white">#FFF</item>
@@ -113,7 +113,7 @@
         <item name="primaryBlackBackground">@color/black</item>
         <item name="iconGrayBackground">@color/primaryBlackBackground</item>
         <item name="boxItemBackground">@color/black</item>
-        <item name="floatingNavBackground">#E6000000</item>
+        <item name="floatingNavBackground">#7A000000</item>
         <item name="floatingNavStroke">#4DFFFFFF</item>
         <item name="textColor">@color/textColor</item>
         <item name="grayTextColor">@color/grayTextColor</item>
@@ -127,7 +127,7 @@
 
     <style name="AmoledModeLight" parent="AmoledMode">
         <item name="primaryGrayBackground">@color/amoledModeLight</item>
-        <item name="floatingNavBackground">#E6121213</item>
+        <item name="floatingNavBackground">#7A121213</item>
         <item name="floatingNavStroke">#4DFFFFFF</item>
     </style>
 
@@ -410,7 +410,7 @@
         <item name="primaryBlackBackground">@color/lightBitDarkerGrayBackground</item>
         <item name="iconGrayBackground">@color/lightGrayBackground</item>
         <item name="boxItemBackground">@color/lightItemBackground</item>
-        <item name="floatingNavBackground">#F2F4F4F6</item>
+        <item name="floatingNavBackground">#A6F4F4F6</item>
         <item name="floatingNavStroke">#26000000</item>
         <item name="textColor">@color/lightTextColor</item>
         <item name="grayTextColor">@color/lightGrayTextColor</item>
@@ -461,7 +461,7 @@
         <item name="primaryBlackBackground">@color/material_dynamic_neutral10</item>
         <item name="iconGrayBackground">@color/material_dynamic_neutral20</item>
         <item name="boxItemBackground">@color/material_dynamic_neutral20</item>
-        <item name="floatingNavBackground">#D91C1B1F</item>
+        <item name="floatingNavBackground">#7A1C1B1F</item>
         <item name="floatingNavStroke">#4DFFFFFF</item>
         <item name="textColor">@color/material_dynamic_neutral90</item>
         <item name="grayTextColor">@color/material_dynamic_neutral60</item>

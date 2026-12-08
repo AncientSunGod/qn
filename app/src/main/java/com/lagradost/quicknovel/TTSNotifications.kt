@@ -131,18 +131,13 @@ object TTSNotifications {
                 }
             )
 
-            val mediaMetadata = MediaMetadataCompat.Builder()
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L).apply {
-                    // https://stackoverflow.com/questions/72750099/android-mediastyle-notification-image-largeicon-is-pixilated
-                    book.poster()?.let { icon ->
-                        putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, icon)
-                    }
-                    book.author()?.let { author ->
-                        putString(MediaMetadataCompat.METADATA_KEY_AUTHOR, author)
-                    }
-                }
-                .build()
-            setMetadata(mediaMetadata)
+            updateMetadataInternal(
+                session = this,
+                title = book.title(),
+                chapterTitle = null,
+                author = book.author(),
+                icon = book.poster(),
+            )
             //setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
         }
 
@@ -151,7 +146,57 @@ object TTSNotifications {
         // if the linked session is not playing, and then stops the service once the app has been
         // idle for a minute, which ends TTS.
         updatePlaybackState(viewModel.currentTTSStatus)
-        mediaSession?.isActive = true
+    }
+
+    private fun updateMetadataInternal(
+        session: MediaSessionCompat?,
+        title: String,
+        chapterTitle: String?,
+        author: String?,
+        icon: Bitmap?,
+    ) {
+        session ?: return
+        val displayTitle = title.ifBlank { "QuickNovel TTS" }
+        val cleanChapter = chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanAuthor = author?.trim()?.takeIf { it.isNotEmpty() }
+        val mediaMetadata = MediaMetadataCompat.Builder()
+            .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, -1L)
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, displayTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, displayTitle)
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, displayTitle)
+            .apply {
+                if (cleanChapter != null) {
+                    putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, cleanChapter)
+                }
+                val artist = cleanAuthor ?: cleanChapter
+                if (artist != null) {
+                    putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
+                }
+                if (cleanAuthor != null) {
+                    putString(MediaMetadataCompat.METADATA_KEY_AUTHOR, cleanAuthor)
+                }
+                // https://stackoverflow.com/questions/72750099/android-mediastyle-notification-image-largeicon-is-pixilated
+                if (icon != null) {
+                    putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, icon)
+                }
+            }
+            .build()
+        session.setMetadata(mediaMetadata)
+    }
+
+    fun updateMetadata(
+        title: String,
+        chapterTitle: String?,
+        author: String?,
+        icon: Bitmap?,
+    ) {
+        updateMetadataInternal(
+            session = mediaSession,
+            title = title,
+            chapterTitle = chapterTitle,
+            author = author,
+            icon = icon,
+        )
     }
 
     fun updatePlaybackState(status: TTSHelper.TTSStatus) {
@@ -160,7 +205,9 @@ object TTSNotifications {
             TTSHelper.TTSStatus.IsPaused -> PlaybackStateCompat.STATE_PAUSED
             TTSHelper.TTSStatus.IsStopped -> PlaybackStateCompat.STATE_STOPPED
         }
-        mediaSession?.setPlaybackState(
+        val session = mediaSession ?: return
+        session.isActive = status != TTSHelper.TTSStatus.IsStopped
+        session.setPlaybackState(
             PlaybackStateCompat.Builder()
                 .setActions(TTS_PLAYBACK_ACTIONS)
                 .setState(
@@ -174,6 +221,7 @@ object TTSNotifications {
     }
 
     fun releaseMediaSession() {
+        mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null
         lastNotification = null

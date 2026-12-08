@@ -15,6 +15,7 @@ object MtlNovelProvider : MainAPI() {
     override val name = "MtlNovel"
     override val mainUrl = "https://mtlnovel.me"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
 
     override val iconId = R.drawable.icon_mtlnovel
 
@@ -98,7 +99,10 @@ object MtlNovelProvider : MainAPI() {
 
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val response = app.get("$mainUrl/search/?keyword=$query").document
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        val response = app.get("$mainUrl/search/?keyword=$encoded").document
 
         return response.select("div.novel-box").mapNotNull { c ->
             newSearchResponse(

@@ -256,6 +256,47 @@ object WuxiaClickProvider : MainAPI() {
         "r-18" to "r-18"
     )
 
+    private fun parseTailwindOrMantineCards(document: org.jsoup.nodes.Document): List<SearchResponse> {
+        val mantineCards = document.select("div.mantine-Grid-root > div.mantine-Grid-col > div > a")
+        if (mantineCards.isNotEmpty()) {
+            return mantineCards.mapNotNull { card ->
+                val href = card.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val title = card.selectFirst("div.mantine-w2rcte > div")?.text()?.trim()
+                    ?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                newSearchResponse(name = title, url = href) {
+                    posterUrl = fixUrlNull(card.selectFirst("img")?.attr("src"))
+                }
+            }
+        }
+
+        val seenUrls = HashSet<String>()
+        return document.select("div.grid a[href*='/novel/'], a[href^='/novel/']").mapNotNull { card ->
+            val href = card.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val resolvedHref = fixUrl(href)
+            if (!seenUrls.add(resolvedHref)) return@mapNotNull null
+            val title = card.selectFirst("h2, h3, .cover-ph-title")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: card.attr("title").trim().takeIf { it.isNotEmpty() }
+                ?: card.select("div, span, p")
+                    .asSequence()
+                    .map { it.ownText().trim() }
+                    .firstOrNull { text ->
+                        text.length >= 2 &&
+                            !text.contains("chapters", ignoreCase = true) &&
+                            !text.equals("Ongoing", ignoreCase = true) &&
+                            !text.equals("Completed", ignoreCase = true)
+                    }
+                ?: card.text().trim()
+            if (title.isBlank()) return@mapNotNull null
+            newSearchResponse(name = title, url = resolvedHref) {
+                posterUrl = fixUrlNull(
+                    card.selectFirst("img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
+            }
+        }
+    }
+
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -266,64 +307,97 @@ object WuxiaClickProvider : MainAPI() {
             if (mainCategory.isNullOrEmpty() && !tag.isNullOrEmpty()) "tag/$tag"
             else if (!mainCategory.isNullOrEmpty() && tag.isNullOrEmpty()) "category/$mainCategory"
             else "search"
-        }?page=$page&order_by=$orderBy"
+        }?page=$page&order_by=${orderBy.orEmpty()}"
         val document = app.get(url).document
-
-        val returnValue = document.select("div.mantine-Grid-root > div.mantine-Grid-col > div > a")
-            .mapNotNull { card ->
-                val href = card.attr("href") ?: return@mapNotNull null
-                val title =
-                    card.selectFirst("div.mantine-w2rcte > div")?.text() ?: return@mapNotNull null
-                newSearchResponse(
-                    name = title,
-                    url = href
-                ) {
-                    posterUrl = card.selectFirst("img")?.attr("src")
-                }
-            }
-        return HeadMainPageResponse(url, returnValue)
+        return HeadMainPageResponse(url, parseTailwindOrMantineCards(document))
     }
 
-    private fun getChapters(dc: Element?, url: String): List<ChapterData> {
-        if (dc == null) return emptyList()
-        val totalChapters = dc.selectFirst("div.mantine-Group-root div.mantine-19n0k2t")?.text()
-            ?.substringBefore(" C")?.toIntOrNull()
-        val slug = url.substringAfterLast("/")
-        return if (totalChapters == null) emptyList() else (1..totalChapters).map { chapterNumber ->
-            val chapterUrl = "$mainUrl/chapter/$slug-$chapterNumber"
-            newChapterData("Chapter $chapterNumber", chapterUrl)
+    private fun extractChaptersFromDocument(
+        document: org.jsoup.nodes.Document,
+        infoDiv: Element?,
+        url: String,
+    ): List<ChapterData> {
+        val slug = url.substringBefore("?").substringBefore("#").trimEnd('/').substringAfterLast("/")
+        val legacyTotal = infoDiv?.selectFirst("div.mantine-Group-root div.mantine-19n0k2t")?.text()
+            ?.substringBefore(" C")?.replace(",", "")?.trim()?.toIntOrNull()
+        val textTotal = Regex("""([\d,]+)\s+chapters?\b""", RegexOption.IGNORE_CASE)
+            .find(document.text())
+            ?.groupValues?.getOrNull(1)
+            ?.replace(",", "")
+            ?.toIntOrNull()
+        val maxLinkChapter = document.select("a[href*='/chapter/']")
+            .mapNotNull { link ->
+                Regex("""-(\d+)(?:[/?#]|$)""")
+                    .find(link.attr("href"))
+                    ?.groupValues?.getOrNull(1)
+                    ?.toIntOrNull()
+            }
+            .maxOrNull()
+
+        val totalChapters = listOfNotNull(legacyTotal, textTotal, maxLinkChapter)
+            .filter { it > 0 }
+            .maxOrNull()
+        if (totalChapters != null) {
+            return (1..totalChapters).map { chapterNumber ->
+                newChapterData("Chapter $chapterNumber", "$mainUrl/chapter/$slug-$chapterNumber")
+            }
         }
+
+        return document.select("a[href*='/chapter/']").mapNotNull { link ->
+            val href = link.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val chName = link.text().trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            newChapterData(chName, href)
+        }.distinctBy { it.url }
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url).document//body > div.body > div > div > div.col-lg-8
+        val document = app.get(url).document
         val infoDiv =
             document.selectFirst("div.mantine-Container-root > div.mantine-Paper-root.mantine-Card-root > div")
-        val title = infoDiv?.selectFirst("h5")?.text() ?: throw Exception("Title not found")
-        val chapters = getChapters(infoDiv, url)
-        val id = url.removeSuffix("/").substringAfterLast("/")
+        val title = document.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: infoDiv?.selectFirst("h5")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw Exception("Title not found")
+        val chapters = extractChaptersFromDocument(document, infoDiv, url)
+        val id = url.substringBefore("?").substringBefore("#").removeSuffix("/").substringAfterLast("/")
         return newStreamResponse(title, fixUrl(url), chapters) {
-            this.posterUrl = infoDiv.selectFirst("img")?.attr("src")
-            this.synopsis =
-                infoDiv.selectFirst("div.mantine-Spoiler-root > div.mantine-Spoiler-content > div > div.mantine-Text-root")
-                    ?.text() ?: ""
-
-            this.author =
-                infoDiv.selectFirst("div.mantine-lqk3v2 > div")?.text()?.substringAfterLast("By ")
-                    ?: ""
-
-            setStatus(
-                infoDiv.selectFirst("div.mantine-Group-root.mantine-1uxmzbt > div.mantine-1huvzos")
-                    ?.text()
+            this.posterUrl = fixUrlNull(
+                infoDiv?.selectFirst("img")?.attr("src")?.takeIf { it.isNotBlank() }
+                    ?: document.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
+                    ?: document.selectFirst("main img")?.let { it.attr("data-src").ifBlank { it.attr("src") } }
             )
+            this.synopsis = document.selectFirst("#synopsis-text")?.let { el ->
+                el.select("div.bg-gradient-to-t").remove()
+                el.text().trim().takeIf { it.isNotEmpty() }
+            } ?: infoDiv?.selectFirst("div.mantine-Spoiler-root > div.mantine-Spoiler-content > div > div.mantine-Text-root")
+                ?.text()?.trim() ?: ""
 
-            this.tags =
-                infoDiv.select("div.mantine-Spoiler-root > div.mantine-Spoiler-content > div > div.mantine-Group-root > div")
-                    .mapNotNull {
-                        it.text().trim().takeIf { text -> !text.isEmpty() }
+            this.author = document.selectFirst("a[href^='/author/']")?.text()?.trim()
+                ?: infoDiv?.selectFirst("div.mantine-lqk3v2 > div")?.text()?.substringAfterLast("By ")?.trim()
+                ?: ""
+
+            val statusText = infoDiv?.selectFirst("div.mantine-Group-root.mantine-1uxmzbt > div.mantine-1huvzos")?.text()
+                ?: document.select("span, div")
+                    .asSequence()
+                    .map { it.ownText().trim() }
+                    .firstOrNull {
+                        it.equals("Ongoing", ignoreCase = true) ||
+                            it.equals("Completed", ignoreCase = true) ||
+                            it.equals("Hiatus", ignoreCase = true)
                     }
+            setStatus(statusText)
+
+            val mantineTags = infoDiv?.select("div.mantine-Spoiler-root > div.mantine-Spoiler-content > div > div.mantine-Group-root > div")
+                ?.mapNotNull { it.text().trim().takeIf { text -> text.isNotEmpty() } }
+                .orEmpty()
+            this.tags = if (mantineTags.isNotEmpty()) {
+                mantineTags
+            } else {
+                document.select("a[href^='/category/'], a[href^='/tag/']")
+                    .mapNotNull { it.text().trim().takeIf { text -> text.isNotEmpty() } }
+                    .distinct()
+            }
             reviewData = id
-            related = getRelated(id)
+            related = runCatching { getRelated(id) }.getOrDefault(emptyList())
         }
     }
 
@@ -366,25 +440,23 @@ object WuxiaClickProvider : MainAPI() {
 
     override suspend fun loadHtml(url: String): String {
         val document = app.get(url).document
-        return document.selectFirst("#__next .mantine-Container-root .mantine-Paper-root > div:nth-child(4) > div")
-            ?.html() ?: ""
+        val contentEl = document.selectFirst(
+            "#chapter-content, div.reader-text, #__next .mantine-Container-root .mantine-Paper-root > div:nth-child(4) > div"
+        ) ?: return ""
+        contentEl.select("script, style, button, .ads, [class*='ad-']").remove()
+        return contentEl.html()
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/search/${Uri.encode(query)}"
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        val url = "$mainUrl/search?q=$encoded"
         val document = app.get(url).document
-        return document.select("div.mantine-Grid-root > div.mantine-Grid-col > div > a")
-            .mapNotNull { card ->
-                val href = card.attr("href") ?: return@mapNotNull null
-                val title =
-                    card.selectFirst("div.mantine-w2rcte > div")?.text() ?: return@mapNotNull null
-                newSearchResponse(
-                    name = title,
-                    url = href
-                ) {
-                    posterUrl = card.selectFirst("img")?.attr("src")
-                }
-            }
+        val results = parseTailwindOrMantineCards(document)
+        if (results.isNotEmpty()) return results
+        val legacyDoc = app.get("$mainUrl/search/${Uri.encode(trimmed)}").document
+        return parseTailwindOrMantineCards(legacyDoc)
     }
 
     data class RelatedResponse(

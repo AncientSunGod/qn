@@ -2,9 +2,9 @@
 <resources>
     <color name="readerBackground">#292832</color> <!--3c3c3c-->
     <color name="readerTextColor">#cccccc</color>
-    <color name="readerHightlightedTextColor">#6600ABFF</color>
+    <color name="readerHightlightedTextColor">#7800ABFF</color>
     <color name="readerHightlightedMetaInfo">#191919</color>
-    <color name="roundedTextBorder">#DD0277BD</color>
+    <color name="roundedTextBorder">#CC0288D1</color>
 
     <color name="novelPassionColor">#FFF</color>
     <color name="wuxiaWorldOnlineColor">#24242B</color>
@@ -59,7 +59,7 @@
     <color name="subColorText">#571711</color> <!--F53B66 FA3D79-->
     <color name="subColorBg">#F53B66</color>
     <color name="typeColorText">#BEC8FF</color>
-    <color name="typeColorBg">?attr/colorPrimaryDark</color>
+    <color name="typeColorBg">#3700B3</color>
     <color name="ratingColor">#4C3115</color>
     <color name="ratingColorBg">#FFA662</color>
 

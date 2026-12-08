@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -365,17 +366,17 @@ object MainActivityScreen {
                     contentDescription = stringResource(R.string.poster_descript),
                 )
 
+                val copyContext = LocalContext.current
                 Column(
                     verticalArrangement = Arrangement.spacedBy(
                         space = MaterialTheme.padding.extraSmall,
                         alignment = Alignment.CenterVertically
                     ),
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .weight(1f)
                         .defaultMinSize(minHeight = 75.dp)
                         .rounded()
                         .clickable(onClick = {
-                            //descriptionDialogShown = true
                             loadResult(url = response.url, apiName = response.apiName)
                             onDismissRequest()
                         })
@@ -416,6 +417,22 @@ object MainActivityScreen {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }*/
+                }
+
+                IconButton(
+                    onClick = {
+                        com.lagradost.quicknovel.util.UIHelper.copyNovelTitle(
+                            copyContext,
+                            response.name,
+                        )
+                    },
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_baseline_content_copy_24),
+                        contentDescription = stringResource(R.string.copy_novel_name),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
 

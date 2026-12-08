@@ -1,14 +1,18 @@
 package com.lagradost.quicknovel
 
+import android.Manifest.permission.POST_NOTIFICATIONS
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Menu
 import android.view.MenuItem
+import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +24,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.FragmentActivity
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
@@ -33,9 +43,9 @@ import com.anggrayudi.storage.StorageFile
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
+import com.lagradost.quicknovel.compose.KototoroBottomNav
 import com.lagradost.nicehttp.Requests
 import com.lagradost.nicehttp.ResponseParser
 import com.lagradost.nicehttp.ignoreAllSSLErrors
@@ -49,7 +59,6 @@ import com.lagradost.quicknovel.CommonActivity.activity
 import com.lagradost.quicknovel.CommonActivity.updateLocale
 import com.lagradost.quicknovel.DataStore.getKey
 import com.lagradost.quicknovel.DataStore.getKeys
-import com.lagradost.quicknovel.NotificationHelper.requestNotifications
 import com.lagradost.quicknovel.databinding.ActivityMainBinding
 import com.lagradost.quicknovel.databinding.BottomPreviewBinding
 import com.lagradost.quicknovel.downloader.BookDownloadPackage
@@ -73,8 +82,8 @@ import com.lagradost.quicknovel.util.InAppUpdater.Companion.runAutoUpdate
 import com.lagradost.quicknovel.util.Coroutines.main
 import com.lagradost.quicknovel.util.ResultCached
 import com.lagradost.quicknovel.util.UIHelper.colorFromAttribute
-import com.lagradost.quicknovel.util.UIHelper.fixSystemBarsPadding
 import com.lagradost.quicknovel.util.UIHelper.getResourceColor
+import com.lagradost.quicknovel.util.toPx
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -315,10 +324,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
         val builder = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
-            .setEnterAnim(R.anim.enter_anim)
-            .setExitAnim(R.anim.exit_anim)
-            .setPopEnterAnim(R.anim.pop_enter)
-            .setPopExitAnim(R.anim.pop_exit)
+            .setEnterAnim(R.anim.nav_enter_anim)
+            .setExitAnim(R.anim.nav_exit_anim)
+            .setPopEnterAnim(R.anim.nav_pop_enter)
+            .setPopExitAnim(R.anim.nav_pop_exit)
         if (item.order and Menu.CATEGORY_SECONDARY == 0) {
             builder.setPopUpTo(
                 navController.graph.findStartDestination().id,
@@ -438,6 +447,17 @@ class MainActivity : AppCompatActivity() {
             if (uri == null) return@registerForActivityResult
             importUri(uri)
         }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+
+    private fun requestNotificationsSafely() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            safe { notificationPermissionLauncher.launch(POST_NOTIFICATIONS) }
+        }
+    }
 
     private fun openEpubPicker() {
         safe {
@@ -564,6 +584,7 @@ class MainActivity : AppCompatActivity() {
         updateLocale() // android fucks me by chaining lang when rotating the phone
     }
 
+    private var activeNavDestinationId by mutableStateOf<Int?>(null)
     var binding: ActivityMainBinding? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         mainActivity = this
@@ -577,46 +598,60 @@ class MainActivity : AppCompatActivity() {
         CommonActivity.init(this)
 
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding!!.root)
+        val mainBinding = ActivityMainBinding.inflate(layoutInflater)
+        binding = mainBinding
+        setContentView(mainBinding.root)
 
         val navHostFragment =
-            supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
-        val navController = navHostFragment.navController
+            supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+        if (navHostFragment == null) {
+            CrashLog.recordNonFatal(
+                this,
+                "STARTUP_NAV_HOST_MISSING",
+                IllegalStateException("NavHostFragment missing after setContentView"),
+            )
+        }
+        val navController = navHostFragment?.navController
+        activeNavDestinationId = navController?.currentDestination?.id ?: R.id.navigation_download
 
-        navController.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, bundle: Bundle? ->
-            // Intercept search and add a query
+        navController?.addOnDestinationChangedListener { _: NavController, navDestination: NavDestination, _: Bundle? ->
+            activeNavDestinationId = navDestination.id
             updateNavBar(navDestination)
-            /*if (navDestination.matchDestination(R.id.navigation_search) && !nextSearchQuery.isNullOrBlank()) {
-                bundle?.apply {
-                    this.putString(SearchFragment.SEARCH_QUERY, nextSearchQuery)
-                }
-            }
-
-            if (isTvSettings()) {
-                if (navDestination.matchDestination(R.id.navigation_home)) {
-                    attachBackPressedCallback()
-                } else detachBackPressedCallback()
-            }*/
         }
 
-        val navView: BottomNavigationView = findViewById(R.id.nav_view)
-
-        val rippleColor = ColorStateList.valueOf(getResourceColor(R.attr.colorPrimary, 0.1f))
-        navView.itemRippleColor = rippleColor
-        navView.itemActiveIndicatorColor = rippleColor
-
-        fixSystemBarsPadding(
-            navView, heightResId = R.dimen.nav_view_height,
-            padTop = false,
-            overlayCutout = false
-        )
-
-        navView.setOnItemSelectedListener { item ->
-            onNavDestinationSelected(
-                item,
-                navController = navController
-            )
+        mainBinding.navView.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                CloudStreamThemeAppSettings(renderWallpaperBackdrop = false) {
+                    KototoroBottomNav(
+                        activeDestinationId = activeNavDestinationId,
+                        onSelectDestination = { destinationId ->
+                            val controller = navController ?: return@KototoroBottomNav
+                            if (controller.currentDestination?.id == destinationId) {
+                                return@KototoroBottomNav
+                            }
+                            val options = NavOptions.Builder()
+                                .setLaunchSingleTop(true)
+                                .setRestoreState(true)
+                                .setEnterAnim(R.anim.nav_enter_anim)
+                                .setExitAnim(R.anim.nav_exit_anim)
+                                .setPopEnterAnim(R.anim.nav_pop_enter)
+                                .setPopExitAnim(R.anim.nav_pop_exit)
+                                .setPopUpTo(
+                                    controller.graph.findStartDestination().id,
+                                    inclusive = false,
+                                    saveState = true,
+                                )
+                                .build()
+                            runCatching {
+                                controller.navigate(destinationId, null, options)
+                            }.onFailure {
+                                CrashLog.recordNonFatal(this@MainActivity, "NAV_TAB_SELECT", it)
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         findViewById<ComposeView>(R.id.compose_view)?.apply {
@@ -647,7 +682,11 @@ class MainActivity : AppCompatActivity() {
             .setExitAnim(R.anim.nav_exit_anim)
             .setPopEnterAnim(R.anim.nav_pop_enter)
             .setPopExitAnim(R.anim.nav_pop_exit)
-            .setPopUpTo(navController.graph.startDestinationId, false)
+            .apply {
+                navController?.graph?.startDestinationId?.let { startId ->
+                    setPopUpTo(startId, false)
+                }
+            }
             .build()
         /*
                 navView.setOnNavigationItemReselectedListener { item ->
@@ -806,33 +845,32 @@ class MainActivity : AppCompatActivity() {
         //navView.itemRippleColor =
         //    ColorStateList.valueOf(getResourceColor(R.attr.colorPrimary, 0.1f))
 
-        val apiNames = getApiSettings()
-        providersActive = apiNames
-        settingsManager.edit {
-            putStringSet(getString(R.string.search_providers_list_key), providersActive)
-        }
-        /*
-        val apiName = settingsManager.getString(getString(R.string.provider_list_key), apis[0].name)
-        activeAPI = getApiFromName(apiName ?: apis[0].name)
-        val edit = settingsManager.edit()
-        edit.putString(getString(R.string.provider_list_key, activeAPI.name), activeAPI.name)
-        edit.apply()*/
+        runCatching {
+            val apiNames = getApiSettings()
+            providersActive = apiNames
+            settingsManager.edit {
+                putStringSet(getString(R.string.search_providers_list_key), providersActive)
+            }
+        }.onFailure { CrashLog.recordNonFatal(this, "STARTUP_API_SETTINGS", it) }
 
         thread { // IDK, WARMUP OR SMTH, THIS WILL JUST REDUCE THE INITIAL LOADING TIME FOR DOWNLOADS, NO REAL USAGE, SEE @WARMUP
-            val keys = getKeys(DOWNLOAD_FOLDER)
-            for (k in keys) {
-                getKey<DownloadFragment.DownloadData>(k)
+            safe {
+                val keys = getKeys(DOWNLOAD_FOLDER)
+                for (k in keys) {
+                    runCatching { getKey<DownloadFragment.DownloadData>(k) }
+                }
             }
         }
 
-        handleIntent(intent)
+        runCatching { handleIntent(intent) }
+            .onFailure { CrashLog.recordNonFatal(this, "STARTUP_HANDLE_INTENT", it) }
 
         if (!checkWrite()) {
-            requestRW()
+            safe { requestRW() }
         }
         // Note that android can normally not request 2 permissions at once
         // But storage permissions are not required for android 13, but notifications are
-        requestNotifications()
+        requestNotificationsSafely()
 
         printProviders()
 
@@ -845,7 +883,9 @@ class MainActivity : AppCompatActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    window?.navigationBarColor = colorFromAttribute(R.attr.primaryGrayBackground)
+                    runCatching {
+                        window?.navigationBarColor = colorFromAttribute(R.attr.primaryGrayBackground)
+                    }
                     updateLocale()
 
                     // If we don't disable we end up in a loop with default behavior calling
@@ -857,6 +897,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         )
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
     }
 
     fun test() {

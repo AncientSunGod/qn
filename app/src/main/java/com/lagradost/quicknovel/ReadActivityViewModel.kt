@@ -71,6 +71,7 @@ import com.lagradost.quicknovel.util.Coroutines.ioSafe
 import com.lagradost.quicknovel.util.Coroutines.runOnMainThread
 import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.translation.TranslationManager
+import com.lagradost.quicknovel.util.translation.models.TranslationEngineMode
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import io.noties.markwon.AbstractMarkwonPlugin
 import io.noties.markwon.Markwon
@@ -700,6 +701,10 @@ class ReadActivityViewModel : ViewModel() {
         updateReadArea(seekToDesired = true)
     }
 
+    fun getTotalChapterCount(): Int {
+        return if (this::book.isInitialized) book.size() else 0
+    }
+
     fun getCurrentChapterUrl(): String? {
         if (!this::book.isInitialized) return null
         val idx = desiredIndex?.index ?: currentIndex
@@ -970,10 +975,12 @@ class ReadActivityViewModel : ViewModel() {
             val data = safeApiCall {
                 book.getChapterData(index, reload)
             }.map { text ->
-                val showAuthorNotes = context?.let {
-                    com.lagradost.cloudstream4.AppSettings(it).reader.authorNotes.get()
-                } ?: false
-                val rawText = preParseHtml(text, showAuthorNotes)
+                val readerPrefs = context?.let {
+                    com.lagradost.cloudstream4.AppSettings(it).reader
+                }
+                val showAuthorNotes = readerPrefs?.authorNotes?.get() ?: false
+                val cleanerMode = readerPrefs?.cleanerMode?.get() ?: false
+                val rawText = preParseHtml(text, showAuthorNotes, cleanerMode)
                 // val renderedBuilder = SpannableStringBuilder()
                 // val lengths : IntArray
                 // val nodes : Array<Node>
@@ -998,38 +1005,39 @@ class ReadActivityViewModel : ViewModel() {
                                 Resources.getSystem()
                             )
                     }
+                }
 
-                    // translation may strip stuff, idk how to solve that in a clean way atm
-                    translate(
-                        rendered,
-                        spans
-                    ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
-                        val progressText =
-                            "${context?.getString(R.string.translating)} ${
-                                book.getChapterTitle(
-                                    progressChapter
-                                )
-                            } ($progressInnerIndex/$progressInnerTotal)"
-                        if (postLoading) {
-                            _loadingStatus.postValue(Resource.Loading(progressText))
-                        } else {
-                            chapterMutex.withLock {
-                                chapterData[index] =
-                                    Resource.Loading(progressText)
-                                if (notify) notifyChapterUpdate(index)
-                            }
+                // Run network/ML translation outside markwonMutex so adjacent chapters
+                // can still parse and render without stalling on translation I/O.
+                translate(
+                    rendered,
+                    spans
+                ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
+                    val progressText =
+                        "${context?.getString(R.string.translating)} ${
+                            book.getChapterTitle(
+                                progressChapter
+                            )
+                        } ($progressInnerIndex/$progressInnerTotal)"
+                    if (postLoading) {
+                        _loadingStatus.postValue(Resource.Loading(progressText))
+                    } else {
+                        chapterMutex.withLock {
+                            chapterData[index] =
+                                Resource.Loading(progressText)
+                            if (notify) notifyChapterUpdate(index)
                         }
-                    }.let { (mlRender, mlSpans) ->
-                        rendered = mlRender
-                        spans = mlSpans
                     }
+                }.let { (mlRender, mlSpans) ->
+                    rendered = mlRender
+                    spans = mlSpans
+                }
 
-                    // Apply user corrections after optional machine translation so rules can
-                    // repair recurring MTL wording while keeping all text styling spans intact.
-                    applyTextReplacements(rendered, spans).let { (replacedRender, replacedSpans) ->
-                        rendered = replacedRender
-                        spans = replacedSpans
-                    }
+                // Apply user corrections after optional machine translation so rules can
+                // repair recurring MTL wording while keeping all text styling spans intact.
+                applyTextReplacements(rendered, spans).let { (replacedRender, replacedSpans) ->
+                    rendered = replacedRender
+                    spans = replacedSpans
                 }
 
                 LiveChapterData(
@@ -1178,33 +1186,32 @@ class ReadActivityViewModel : ViewModel() {
                 text.trim().toString().toByteArray()
             )
             val agentSuffix = currentSettings.agent.title.ifEmpty { TranslatorAgents.OFFLINE.title }
+            val engineMode = currentTranslationEngineMode
+            val modeSuffix = if (currentSettings.agent == TranslatorAgents.ONLINE) {
+                ".${engineMode.cacheTag}"
+            } else {
+                ""
+            }
 
-            //the file
-            val filePrefix = "ml_${textHash}.${currentSettings.from}_to_${currentSettings.to}.$agentSuffix"
+            // Include engineMode in the cache key so Original and Improved engines never collide
+            val filePrefix = "ml_${textHash}.${currentSettings.from}_to_${currentSettings.to}.$agentSuffix$modeSuffix"
 
-            // read from cache if it exists
-            // we assume that parseTextToSpans is equivalent from restoring from the builder
-            // aka out == parseTextToSpans(builder)
             val cachedData = safe {
                 context?.cacheDir?.let { dir ->
-                    val cache = File(dir, "$filePrefix.txt")
-                    if (cache.exists()) {
-                        Log.i(TAG, "Cache exists for $filePrefix")
-                        val lines = cache.readLines()
-                        val (builder, out) = getFinalTranslatedText(spans, lines)
-                        return@safe builder to out
-                    }
+                    val cachedLines = readTranslationCacheLines(dir, filePrefix, spans.size)
+                        ?: return@let null
+                    Log.i(TAG, "Translation cache hit for $filePrefix")
+                    getFinalTranslatedText(spans, cachedLines)
                 }
-                return@safe null
             }
-            if(cachedData != null) return cachedData
-
+            if (cachedData != null) return cachedData
 
             val translatedList = translationManager.translate(
                 textList = spans.map { it.text.toString() },
                 from = currentSettings.from,
                 to = currentSettings.to,
                 agent = currentSettings.agent,
+                engineMode = engineMode,
                 progress = { progress, total ->
                     loading.invoke(Triple(spans[0].index, progress, total))
                 }
@@ -1212,13 +1219,9 @@ class ReadActivityViewModel : ViewModel() {
 
             val (builder, out) = getFinalTranslatedText(spans, translatedList)
 
-            // atomically write the file by rename
             safe {
-                context?.cacheDir?.let {
-                    val cache = File(it, "$filePrefix.tmp")
-                    cache.writeText(builder.toString())
-                    safe { File(it, "$filePrefix.txt").delete() } // just in case
-                    cache.renameTo(File(it, "$filePrefix.txt"))
+                context?.cacheDir?.let { dir ->
+                    writeTranslationCacheLines(dir, filePrefix, translatedList)
                 }
             }
 
@@ -1248,62 +1251,65 @@ class ReadActivityViewModel : ViewModel() {
 
     private suspend fun reloadMLForAllChapters() {
         _loadingStatus.postValue(Resource.Loading(context?.getString(R.string.translating)))
-        chapterMutex.withLock {
+        val targets: List<Pair<Int, LiveChapterData>> = chapterMutex.withLock {
             val cIndex = currentIndex
             val lower = cIndex - chapterPaddingBottom
             val upper = cIndex + chapterPaddingTop
 
-            val keys =
-                chapterData.keys.toTypedArray() // deep copy it to avoid ConcurrentModificationException
-
-            // remove all irrelevant cache so we do not translate outdated shit
+            val keys = chapterData.keys.toTypedArray()
             for (key in keys) {
                 if (key < lower || key > upper) {
                     chapterData.remove(key)
                 }
             }
 
-            // update the rem cache
-            for (entry in chapterData.entries) {
+            chapterData.entries.mapNotNull { entry ->
                 val value = entry.value
-                if (value !is Resource.Success) continue
-                val success = value.value
+                if (value is Resource.Success) entry.key to value.value else null
+            }
+        }
 
-                try {
-                    translate(
-                        success.originalRendered,
-                        success.originalSpans
-                    ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
-                        _loadingStatus.postValue(
-                            Resource.Loading(
-                                "${context?.getString(R.string.translating)} ${
-                                    book.getChapterTitle(
-                                        progressChapter
-                                    )
-                                } ($progressInnerIndex/$progressInnerTotal)"
-                            )
-                        )
-                    }.let { (mlRender, mlSpans) ->
-                        entry.setValue(
-                            Resource.Success(
-                                success.copy(
-                                    rendered = mlRender,
-                                    spans = mlSpans,
+        // Perform network/ML translation without holding chapterMutex so navigation
+        // and chapter caching never block during translation.
+        val updated = targets.map { (key, success) ->
+            val result: Resource<LiveChapterData> = try {
+                val (mlRender, mlSpans) = translate(
+                    success.originalRendered,
+                    success.originalSpans
+                ) { (progressChapter, progressInnerIndex, progressInnerTotal) ->
+                    _loadingStatus.postValue(
+                        Resource.Loading(
+                            "${context?.getString(R.string.translating)} ${
+                                book.getChapterTitle(
+                                    progressChapter
                                 )
-                            )
+                            } ($progressInnerIndex/$progressInnerTotal)"
                         )
-                    }
-                } catch (t: Throwable) {
-                    entry.setValue(
-                        throwableToResource(t)
                     )
+                }
+                val (finalRender, finalSpans) = applyTextReplacements(mlRender, mlSpans)
+                Resource.Success(
+                    success.copy(
+                        rendered = finalRender,
+                        spans = finalSpans,
+                    )
+                )
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                throwableToResource(t)
+            }
+            key to result
+        }
+
+        chapterMutex.withLock {
+            for ((key, res) in updated) {
+                if (chapterData.containsKey(key)) {
+                    chapterData[key] = res
                 }
             }
         }
 
-        // update what we have read
         updateReadArea()
-        //refreshChapters()
     }
 
     private suspend fun initMLFromSettings(settings: MLSettings, allowDownload: Boolean) {
@@ -1357,7 +1363,7 @@ class ReadActivityViewModel : ViewModel() {
 
             val sessionId = intent.getStringExtra(QUICK_STREAM_SESSION_EXTRA)
             val isQuickStream = intent.type == "quickstream" || !sessionId.isNullOrBlank()
-            val inProcessQuickStream = QuickStreamSessionStore.get(sessionId)
+            val inProcessQuickStream = QuickStreamSessionStore.get(sessionId, appContext)
 
             val loaded = when {
                 inProcessQuickStream != null -> {
@@ -1561,19 +1567,48 @@ class ReadActivityViewModel : ViewModel() {
 
     private var pendingTTSSkip: Int = 0
     private var _currentTTSStatus: TTSHelper.TTSStatus = TTSHelper.TTSStatus.IsStopped
+    private fun syncTTSNotificationAndMetadata(chapterIndex: Int = currentIndex) {
+        if (!::book.isInitialized) return
+        val chapterTitle = chaptersTitlesInternal.getOrNull(chapterIndex)
+        val chapterText = context?.let { ctx -> chapterTitle?.asString(ctx) }
+        TTSNotifications.updateMetadata(
+            title = book.title(),
+            chapterTitle = chapterText,
+            author = book.author(),
+            icon = book.poster(),
+        )
+        if (chapterTitle != null || currentTTSStatus == TTSHelper.TTSStatus.IsStopped) {
+            TTSNotifications.notify(
+                book.title(),
+                chapterTitle ?: "".toUiText(),
+                book.poster(),
+                currentTTSStatus,
+                context
+            )
+        }
+    }
+
     var currentTTSStatus: TTSHelper.TTSStatus
         get() = _currentTTSStatus
         set(value) = synchronized(this@ReadActivityViewModel) {
-            playDummySound()
+            if (value == TTSHelper.TTSStatus.IsRunning) {
+                playDummySound()
+            }
             if (_currentTTSStatus == TTSHelper.TTSStatus.IsStopped && value == TTSHelper.TTSStatus.IsRunning) {
                 startTTSWorker()
             }
 
-            _ttsStatus.postValue(value)
+            val changed = _currentTTSStatus != value
             _currentTTSStatus = value
+            _ttsStatus.postValue(value)
+            TTSNotifications.updatePlaybackState(value)
+            if (changed) {
+                syncTTSNotificationAndMetadata()
+            }
         }
 
     fun stopTTS() {
+        ttsSession?.clearTransientFocusPause()
         currentTTSStatus = TTSHelper.TTSStatus.IsStopped
     }
 
@@ -1586,14 +1621,14 @@ class ReadActivityViewModel : ViewModel() {
     }
 
     fun pauseTTS() {
-        val ttsSession = ttsSession ?: return
-        if (!ttsSession.ttsInitialized()) return
+        ttsSession?.clearTransientFocusPause()
         if (currentTTSStatus == TTSHelper.TTSStatus.IsRunning) {
             currentTTSStatus = TTSHelper.TTSStatus.IsPaused
         }
     }
 
     fun startTTS() {
+        ttsSession?.clearTransientFocusPause()
         currentTTSStatus = TTSHelper.TTSStatus.IsRunning
     }
 
@@ -1610,14 +1645,16 @@ class ReadActivityViewModel : ViewModel() {
     }
 
     fun playTTS() {
+        ttsSession?.clearTransientFocusPause()
         currentTTSStatus = TTSHelper.TTSStatus.IsRunning
     }
 
     fun pausePlayTTS() {
-        if (currentTTSStatus == TTSHelper.TTSStatus.IsRunning) {
-            currentTTSStatus = TTSHelper.TTSStatus.IsPaused
-        } else if (currentTTSStatus == TTSHelper.TTSStatus.IsPaused) {
-            currentTTSStatus = TTSHelper.TTSStatus.IsRunning
+        ttsSession?.clearTransientFocusPause()
+        currentTTSStatus = when (currentTTSStatus) {
+            TTSHelper.TTSStatus.IsRunning -> TTSHelper.TTSStatus.IsPaused
+            TTSHelper.TTSStatus.IsPaused,
+            TTSHelper.TTSStatus.IsStopped -> TTSHelper.TTSStatus.IsRunning
         }
     }
 
@@ -1698,13 +1735,7 @@ class ReadActivityViewModel : ViewModel() {
                         }
 
                     fun notify() {
-                        TTSNotifications.notify(
-                            book.title(),
-                            chaptersTitlesInternal[index],
-                            book.poster(),
-                            currentTTSStatus,
-                            context
-                        )
+                        syncTTSNotificationAndMetadata(index)
                     }
                     notify()
 
@@ -1847,8 +1878,6 @@ class ReadActivityViewModel : ViewModel() {
     }
 
     fun parseAction(input: TTSHelper.TTSActionType): Boolean {
-        val ttsSession = ttsSession ?: return false
-
         // validate that the action makes sense
         if (
             (currentTTSStatus == TTSHelper.TTSStatus.IsPaused && input == TTSHelper.TTSActionType.Pause) ||
@@ -1859,12 +1888,14 @@ class ReadActivityViewModel : ViewModel() {
             return false
         }
 
-        if (!ttsSession.ttsInitialized()) return false
+        if (input == TTSHelper.TTSActionType.Next && ttsSession?.ttsInitialized() != true) {
+            return false
+        }
 
         when (input) {
-            TTSHelper.TTSActionType.Pause -> pauseTTS()
-            TTSHelper.TTSActionType.Resume -> startTTS()
-            TTSHelper.TTSActionType.Stop -> stopTTS()
+            TTSHelper.TTSActionType.Pause -> currentTTSStatus = TTSHelper.TTSStatus.IsPaused
+            TTSHelper.TTSActionType.Resume -> currentTTSStatus = TTSHelper.TTSStatus.IsRunning
+            TTSHelper.TTSActionType.Stop -> currentTTSStatus = TTSHelper.TTSStatus.IsStopped
             TTSHelper.TTSActionType.Next -> forwardsTTS()
         }
 
@@ -1974,9 +2005,11 @@ class ReadActivityViewModel : ViewModel() {
     // SEE https://stackoverflow.com/questions/45960265/android-o-oreo-8-and-higher-media-buttons-issue WHY
     private fun playDummySound() {
         val act = activity ?: return
-        val mMediaPlayer: MediaPlayer = MediaPlayer.create(act, R.raw.dummy_sound_500ms)
-        mMediaPlayer.setOnCompletionListener { mMediaPlayer.release() }
-        mMediaPlayer.start()
+        runCatching {
+            val mMediaPlayer: MediaPlayer = MediaPlayer.create(act, R.raw.dummy_sound_500ms) ?: return
+            mMediaPlayer.setOnCompletionListener { it.release() }
+            mMediaPlayer.start()
+        }
     }
 
     override fun onCleared() {
@@ -2091,6 +2124,26 @@ class ReadActivityViewModel : ViewModel() {
         EPUB_SHOW_READER_PROGRESS, true, Boolean::class, showReaderProgressLive
     )
 
+    val progressWholeBookLive: MutableLiveData<Boolean> = MutableLiveData(false)
+    var progressWholeBook by PreferenceDelegateLiveView(
+        EPUB_PROGRESS_WHOLE_BOOK, false, Boolean::class, progressWholeBookLive
+    )
+
+    val progressHeightDpLive: MutableLiveData<Int> = MutableLiveData(3)
+    var progressHeightDp by PreferenceDelegateLiveView(
+        EPUB_PROGRESS_HEIGHT_DP, 3, Int::class, progressHeightDpLive
+    )
+
+    val progressRoundedLive: MutableLiveData<Boolean> = MutableLiveData(true)
+    var progressRounded by PreferenceDelegateLiveView(
+        EPUB_PROGRESS_ROUNDED, true, Boolean::class, progressRoundedLive
+    )
+
+    val progressColorLive: MutableLiveData<Int> = MutableLiveData(0)
+    var progressColor by PreferenceDelegateLiveView(
+        EPUB_PROGRESS_COLOR, 0, Int::class, progressColorLive
+    )
+
     val autoScrollEnabledLive: MutableLiveData<Boolean> = MutableLiveData(false)
     val autoScrollSpeedLive: MutableLiveData<Float> = MutableLiveData(3f)
     var autoScrollSpeed by PreferenceDelegateLiveView(
@@ -2158,6 +2211,53 @@ class ReadActivityViewModel : ViewModel() {
         mlTranslationAgentLive
     )
     val currentAgent get() = try { TranslatorAgents.valueOf(mlTranslationAgent) } catch (e: Exception) { TranslatorAgents.OFFLINE }
+
+    val translationEngineModeLive: MutableLiveData<TranslationEngineMode> = MutableLiveData(
+        currentTranslationEngineMode
+    )
+
+    var currentTranslationEngineMode: TranslationEngineMode
+        get() = context?.let { ctx ->
+            TranslationEngineMode.fromPref(
+                com.lagradost.cloudstream4.AppSettings(ctx).reader.translationEngineMode.get()
+            )
+        } ?: TranslationEngineMode.ORIGINAL
+        set(value) {
+            context?.let { ctx ->
+                com.lagradost.cloudstream4.AppSettings(ctx).reader.translationEngineMode.set(value.prefValue)
+            }
+            translationEngineModeLive.postValue(value)
+        }
+
+    internal fun readTranslationCacheLines(dir: File, filePrefix: String, expectedCount: Int): List<String>? {
+        val jsonCache = File(dir, "$filePrefix.v2.json")
+        if (jsonCache.isFile) {
+            val parsed = runCatching {
+                DataStore.mapper.readValue<List<String>>(jsonCache.readText())
+            }.getOrNull()
+            if (parsed != null && parsed.size == expectedCount) {
+                return parsed
+            }
+        }
+        val legacyCache = File(dir, "$filePrefix.txt")
+        if (legacyCache.isFile) {
+            val lines = legacyCache.readLines()
+            if (lines.size == expectedCount) {
+                return lines
+            }
+        }
+        return null
+    }
+
+    internal fun writeTranslationCacheLines(dir: File, filePrefix: String, lines: List<String>) {
+        val tmp = File(dir, "$filePrefix.v2.tmp")
+        val target = File(dir, "$filePrefix.v2.json")
+        tmp.writeText(DataStore.mapper.writeValueAsString(lines))
+        if (!tmp.renameTo(target)) {
+            tmp.copyTo(target, overwrite = true)
+            tmp.delete()
+        }
+    }
     /*
    // Moved up to ensure correct initialization order. Having it lower caused a race condition  // where the default 'false' value was loaded before the actual saved preference.
     var mlSettings

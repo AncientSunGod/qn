@@ -189,6 +189,7 @@ data class ImmutableReview(
     fun ImageRequest(context: Context): ImageRequest =
         ImageRequest.Builder(context)
             .data(avatarUrl)
+            .size(192, 192)
             .httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->
                 avatarHeaders?.forEach { (key, value) ->
                     headerBuilder[key] = value
@@ -300,6 +301,13 @@ data class ImmutableSearchResponse(
                 ImageRequest(context)
             }
         }
+    val fullImageRequest
+        get() = @Composable {
+            val context = LocalContext.current
+            remember(context, posterUrl, posterHeaders) {
+                ImageRequest(context, fullResolution = true)
+            }
+        }
     val blurImageRequest
         get() = @Composable {
             val context = LocalContext.current
@@ -311,7 +319,8 @@ data class ImmutableSearchResponse(
     fun ImageRequest(
         context: Context,
         radius: Int = 0,
-        sample: Int = 3
+        sample: Int = 3,
+        fullResolution: Boolean = false,
     ): ImageRequest {
         val transformations = if (radius > 0) listOf(
             BlurTransformation(
@@ -332,17 +341,20 @@ data class ImmutableSearchResponse(
                 val uri = file.toUri()
                 ImageRequest.Builder(context)
                     .data(uri).error(R.drawable.error_poster)
+                    .apply { if (!fullResolution) size(360, 540) }
                     .crossfade(true).transformations(transformations)
                     .build()
             } else {
                 ImageRequest.Builder(context)
                     .data(R.drawable.error_poster)
+                    .apply { if (!fullResolution) size(360, 540) }
                     .crossfade(true).transformations(transformations)
                     .build()
             }
         } else {
             ImageRequest.Builder(context)
                 .data(posterUrl).error(R.drawable.error_poster)
+                .apply { if (!fullResolution) size(360, 540) }
                 .httpHeaders(NetworkHeaders.Builder().also { headerBuilder ->
                     posterHeaders?.forEach { (key, value) ->
                         headerBuilder[key] = value

@@ -22,7 +22,6 @@ import coil3.request.ErrorResult
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
 import coil3.request.crossfade
-import coil3.util.DebugLogger
 import com.lagradost.nicehttp.ignoreAllSSLErrors
 import com.lagradost.quicknovel.BuildConfig
 import com.lagradost.quicknovel.network.CloudflareKiller
@@ -75,32 +74,34 @@ class DynamicInterceptor : Interceptor {
 object ImageLoader {
     private const val TAG = "CoilImgLoader"
 
+    private val sharedClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .ignoreAllSSLErrors()
+            .addInterceptor(DynamicInterceptor())
+            .build()
+    }
+
     internal fun buildImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
-        .crossfade(200)
+        .crossfade(150)
         .allowHardware(false) // SDK_INT >= 28, cant use hardware bitmaps for Palette Builder
         .diskCachePolicy(CachePolicy.ENABLED)
         .networkCachePolicy(CachePolicy.ENABLED)
         .memoryCache {
-            MemoryCache.Builder().maxSizePercent(context, 0.1) // Use 10 % of the app's available memory for caching
+            MemoryCache.Builder()
+                .maxSizePercent(context, 0.12)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(context.cacheDir.resolve("qn_image_cache").toOkioPath())
-                .maxSizeBytes(512L * 1024 * 1024) // 512 MB
-                .maxSizePercent(0.04) // Use 4 % of the device's storage space for disk caching
+                .maxSizeBytes(256L * 1024 * 1024)
+                .maxSizePercent(0.03)
                 .build()
         }
         /** Pass interceptors with care, unnecessary passing tokens to servers
         or image hosting services causes unauthorized exceptions **/
         .components {
-            add(OkHttpNetworkFetcherFactory(callFactory = {
-                OkHttpClient()
-                    .newBuilder()
-                    .ignoreAllSSLErrors()
-                    .addInterceptor(DynamicInterceptor())
-                    .build()
-            }))
+            add(OkHttpNetworkFetcherFactory(callFactory = { sharedClient }))
         }
         .also {
             it.setupCoilLogger()
@@ -108,21 +109,16 @@ object ImageLoader {
         }
         .build()
 
-    /** Use DebugLogger on debug builds which won't slow down release builds & use EventListener for
-    Errors on release builds. **/
+    /** Record image load errors concisely without flooding logcat on scrolling thumbnail grids. **/
     internal fun ImageLoader.Builder.setupCoilLogger() {
-        if (BuildConfig.DEBUG) {
-            logger(DebugLogger())
-            Log.d(TAG, "setupCoilLogger: Activated DEBUG_LOGGER FOR COIL")
-        } else {
-            eventListener(object : EventListener() {
-                override fun onError(request: ImageRequest, result: ErrorResult) {
-                    super.onError(request, result)
-                    Log.e(TAG, "Error loading image: ${result.throwable}")
+        eventListener(object : EventListener() {
+            override fun onError(request: ImageRequest, result: ErrorResult) {
+                super.onError(request, result)
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "Error loading image ${request.data}: ${result.throwable.message}")
                 }
-            })
-            Log.d(TAG, "setupCoilLogger: Activated EVENT_LISTENER FOR COIL")
-        }
+            }
+        })
     }
 
     /** we use coil's built in loader with our global synchronized instance, this way we achieve

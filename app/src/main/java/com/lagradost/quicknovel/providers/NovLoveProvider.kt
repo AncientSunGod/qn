@@ -23,7 +23,7 @@ object NovLoveProvider : MeioNovelAPI() {
         val document = app.get(finalUrl).document
         val name = document.selectFirst("div.post-title > h1")?.text()?.clean() ?: return null
 
-        return newStreamResponse(name, url, getChaptersNovLove(document, url)) {
+        return newStreamResponse(name, finalUrl, getChaptersNovLove(document, finalUrl)) {
             tags = document.select("div.genres-content > a").map { it.text() }
             author = document.selectFirst("div.author-content > a")?.text()
 
@@ -34,7 +34,7 @@ object NovLoveProvider : MeioNovelAPI() {
 
             setStatus(
                 document.select("div.post-status > div.post-content_item > div.summary-content")
-                    .last()?.text()
+                    .lastOrNull()?.text()
             )
 
             posterUrl = fixUrlNull(document.selectFirst("div.summary_image > a > img")?.let {
@@ -52,15 +52,16 @@ object NovLoveProvider : MeioNovelAPI() {
     }
 
     suspend fun getChaptersNovLove(document: Document, url: String): List<ChapterData> {
-        val slug = url.removeSuffix("/").substringAfterLast("/")
+        val cleanUrl = url.substringBefore("?").substringBefore("#").removeSuffix("/")
+        val slug = cleanUrl.substringAfterLast("/")
         val range = document.select("div.post-content > div")
-            .first { it.selectFirst("h5")?.text()?.trim() == "Chapters" }
-            .selectFirst("div.summary-content")
+            .firstOrNull { it.selectFirst("h5")?.text()?.trim() == "Chapters" }
+            ?.selectFirst("div.summary-content")
             ?.text()
             ?.trim()
-            ?.toIntOrNull() ?: return emptyList()
+            ?.toIntOrNull() ?: return getChapters(cleanUrl)
         return if (range <= 200) {//batch of 200 chapters
-            getChapters(url)
+            getChapters(cleanUrl)
         } else (1..range).mapNotNull { c ->
             newChapterData(
                 name = "Chapter $c",

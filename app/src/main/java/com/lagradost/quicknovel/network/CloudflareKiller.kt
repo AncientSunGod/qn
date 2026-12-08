@@ -6,15 +6,43 @@ import androidx.annotation.AnyThread
 import com.lagradost.nicehttp.Requests.Companion.await
 import com.lagradost.quicknovel.MainActivity.Companion.app
 import com.lagradost.quicknovel.USER_AGENT
-import com.lagradost.quicknovel.network.utils.CookiesUtils.clearCookiesForHost
+import com.lagradost.quicknovel.network.utils.CookiesUtils
+import com.lagradost.quicknovel.network.utils.CookiesUtils.clearClearanceCookiesForHost
 import com.lagradost.quicknovel.network.utils.CookiesUtils.getAllCookiesForUrl
 import com.lagradost.quicknovel.network.utils.CookiesUtils.toCookieString
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.*
+import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
+
+internal fun resolveCloudflareRecoveryUrl(
+    requestUrl: String,
+    method: String,
+    referer: String?,
+): String {
+    val uri = runCatching { URI(requestUrl) }.getOrNull() ?: return requestUrl
+    val path = uri.rawPath.orEmpty()
+    val isNonGetOrApi = !method.equals("GET", ignoreCase = true) ||
+        path.contains("/api/", ignoreCase = true)
+    if (!isNonGetOrApi) return requestUrl
+
+    val cleanReferer = referer?.trim()?.takeIf { candidate ->
+        val refUri = runCatching { URI(candidate) }.getOrNull() ?: return@takeIf false
+        val schemeOk = refUri.scheme.equals("http", ignoreCase = true) ||
+            refUri.scheme.equals("https", ignoreCase = true)
+        schemeOk &&
+            refUri.host?.equals(uri.host, ignoreCase = true) == true &&
+            !refUri.rawPath.orEmpty().contains("/api/", ignoreCase = true)
+    }
+    if (cleanReferer != null) return cleanReferer
+
+    val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "https"
+    val authority = uri.rawAuthority?.takeIf { it.isNotBlank() } ?: uri.host.orEmpty()
+    return if (authority.isNotBlank()) "$scheme://$authority/" else requestUrl
+}
 
 internal fun isCloudflareChallengeResponse(
     statusCode: Int,
@@ -61,11 +89,6 @@ class CloudflareKiller : Interceptor {
         private val mutex = Mutex() // Ensures only one bypass runs at a time
     }
 
-    /*//this is used to testing
-    init {
-        CookieManager.getInstance().removeAllCookies(null)
-    }
-    */
     /** In-memory cache for cookies associated with each host*/
     val savedCookies = ConcurrentHashMap<String, Map<String, String>>()
 
@@ -81,10 +104,10 @@ class CloudflareKiller : Interceptor {
             val response = proceed(request, initialCookies)
             if (!looksLikeCloudflareChallenge(response)) return@runBlocking response
 
-            // Only clear saved CF clearance if it was invalidated; keep trying bypass/verification
+            // Only clear saved CF clearance if it was invalidated; keep session/read cookies intact
             response.close()
             if (initialCookies.containsKey("cf_clearance")) {
-                clearCookiesForHost(request.url)
+                clearClearanceCookiesForHost(request.url)
                 savedCookies.remove(host)
             }
         }
@@ -103,7 +126,7 @@ class CloudflareKiller : Interceptor {
 
                 response.close()
                 if (currentCookies.containsKey("cf_clearance")) {
-                    clearCookiesForHost(request.url)
+                    clearClearanceCookiesForHost(request.url)
                     savedCookies.remove(host)
                 }
             }
@@ -166,12 +189,13 @@ class CloudflareKiller : Interceptor {
             builder.add(k, masked)
         }
         builder.add("User-Agent", ua)
-        builder.add(
-            "Accept",
-            captured["Accept"]
-                ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
-        )
-        builder.add("Origin", "${request.url.scheme}://${request.url.host}")
+        val acceptHeader = request.header("Accept")
+            ?: captured["Accept"]
+            ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+        builder.add("Accept", acceptHeader)
+        val originHeader = request.header("Origin")
+            ?: "${request.url.scheme}://${request.url.host}"
+        builder.add("Origin", originHeader)
 
         captured.filter { it.key.lowercase().startsWith("sec-fetch-") }.forEach { (k, v) ->
             builder.add(k, v)
@@ -179,20 +203,25 @@ class CloudflareKiller : Interceptor {
         val referer = request.header("Referer") ?: captured["Referer"]
         ?: "${request.url.scheme}://${request.url.host}/"
         builder.add("Referer", referer)
-        builder.add("Accept-Language", captured["Accept-Language"] ?: "en-US,en;q=0.9")
+        builder.add(
+            "Accept-Language",
+            request.header("Accept-Language") ?: captured["Accept-Language"] ?: "en-US,en;q=0.9",
+        )
 
-        val finalCookies = cookiesMap + request.headers.values("Cookie").associate {
-            val split = it.split("=", limit = 2)
-            (split.getOrNull(0)?.trim() ?: "") to (split.getOrNull(1)?.trim() ?: "")
-        }.filter { it.key.isNotBlank() && it.value.isNotBlank() }
+        val requestCookies = request.headers.values("Cookie")
+            .flatMap { header -> CookiesUtils.parseCookieMap(header).entries }
+            .associate { it.key to it.value }
+        val finalCookies = (cookiesMap + requestCookies).filter {
+            it.key.isNotBlank() && it.value.isNotBlank()
+        }
 
-        builder.add("Cookie", finalCookies.toCookieString())
+        if (finalCookies.isNotEmpty()) {
+            builder.add("Cookie", finalCookies.toCookieString())
+        }
 
         val usedKeys = builder.build().names()
         request.headers.forEach { (k, v) ->
-            if (!usedKeys.contains(k) //&&
-            //!k.equals(DefaultImagesHeaders.useCloudflareKillerHeader.first, true) &&
-            /*!k.equals(DefaultImagesHeaders.useIgnore500Header.first, true)*/) {
+            if (usedKeys.none { it.equals(k, ignoreCase = true) }) {
                 builder.add(k, v)
             }
         }
@@ -208,29 +237,34 @@ class CloudflareKiller : Interceptor {
     private suspend fun bypassCloudflare(request: Request): Response? {
         val url = request.url.toString()
         val host = request.url.host
+        val recoveryUrl = resolveCloudflareRecoveryUrl(
+            requestUrl = url,
+            method = request.method,
+            referer = request.header("Referer"),
+        )
+        val cookiesBefore = getAllCookiesForUrl(recoveryUrl) + getAllCookiesForUrl(url)
+        val clearanceBefore = cookiesBefore["cf_clearance"]
 
-        // If no cookies then try to get them
-        // Remove this if statement if cookies expire
-        Log.d(TAG, "Loading webview to solve cloudflare for ${request.url}")
+        Log.d(TAG, "Loading webview to solve cloudflare for $recoveryUrl (source=${request.method} ${request.url})")
         WebViewResolver(
-            // Never exit based on url
             interceptUrl = null,
-            // Cloudflare needs default user agent
             userAgent = null,
-            // Cannot use okhttp (i think intercepting cookies fails which causes the issues)
             useOkhttp = false,
         ).resolveUsingWebView(
-            url = url,
+            url = recoveryUrl,
             maxTimeout = 22.seconds,
-        ) {
-            /**
-             * Returns true if the cf cookies were successfully fetched from the CookieManager
-             * */
-            getAllCookiesForUrl(it.url.toString()).containsKey("cf_clearance")
+        ) { req ->
+            val current = getAllCookiesForUrl(req.url.toString())
+            val newClearance = current["cf_clearance"]
+            !newClearance.isNullOrBlank() && newClearance != clearanceBefore
         }
 
-        val cookies = getAllCookiesForUrl(url)
-        if (!cookies.containsKey("cf_clearance")) return null
+        val cookies = getAllCookiesForUrl(recoveryUrl) + getAllCookiesForUrl(url)
+        val gainedNewCookie = cookies.isNotEmpty() && (
+            cookies["cf_clearance"]?.let { it.isNotBlank() && it != clearanceBefore } == true ||
+                cookies != cookiesBefore
+            )
+        if (!cookies.containsKey("cf_clearance") && !gainedNewCookie) return null
         savedCookies[host] = cookies
         return proceed(request, cookies)
     }

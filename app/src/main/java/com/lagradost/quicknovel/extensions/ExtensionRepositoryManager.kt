@@ -62,6 +62,7 @@ data class InstalledExtension(
     val hasUpdate: Boolean = false,
     val customJsPath: String? = null,
     val customCssPath: String? = null,
+    val localIconPath: String? = null,
 )
 
 object ExtensionRepositoryManager {
@@ -72,6 +73,7 @@ object ExtensionRepositoryManager {
     private const val EXTENSIONS_DIR = "extensions"
     private const val MAX_BUNDLE_BYTES = 8 * 1024 * 1024
     private const val MAX_CUSTOM_ASSET_BYTES = 512 * 1024
+    private const val MAX_ICON_BYTES = 1024 * 1024
     private const val MAX_MANIFEST_BYTES = 6 * 1024 * 1024
     private val extensionIdPattern = Regex("[A-Za-z0-9._-]{1,120}")
 
@@ -373,6 +375,45 @@ object ExtensionRepositoryManager {
         }
     }
 
+    private fun downloadIconAsset(rawUrl: String): ByteArray? = runCatching {
+        if (!isValidBundleUrl(rawUrl)) return@runCatching null
+        val connection = openValidatedConnection(
+            rawUrl,
+            8_000,
+            12_000,
+            "image/png, image/webp, image/jpeg, image/*;q=0.9, */*;q=0.5",
+        )
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) return@runCatching null
+            val contentType = connection.contentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+            if (contentType != null && (contentType.startsWith("text/html") || contentType.contains("xhtml"))) {
+                return@runCatching null
+            }
+            val output = ByteArrayOutputStream()
+            connection.inputStream.use { input ->
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > MAX_ICON_BYTES) return@runCatching null
+                    output.write(buffer, 0, count)
+                }
+            }
+            val bytes = output.toByteArray()
+            if (bytes.isEmpty()) return@runCatching null
+            val head = String(bytes, 0, minOf(bytes.size, 64), Charsets.UTF_8).trimStart()
+            if (head.startsWith("<!DOCTYPE", ignoreCase = true) || head.startsWith("<html", ignoreCase = true)) {
+                return@runCatching null
+            }
+            bytes
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+
     /**
      * Downloads an extension bundle into private app storage. The file is not executed
      * by this method; execution must go through the dedicated runtime/adapter.
@@ -421,11 +462,13 @@ object ExtensionRepositoryManager {
 
         val customJsBytes = listing.customJsUrl?.let { downloadCustomAsset(it, "Custom JavaScript") }
         val customCssBytes = listing.customCssUrl?.let { downloadCustomAsset(it, "Custom CSS") }
+        val iconBytes = listing.iconUrl?.let(::downloadIconAsset)
 
         val bundleFile = File(extensionDir, "plugin.js")
         val metadataFile = File(extensionDir, "manifest.json")
         val customJsFile = File(extensionDir, "custom.js")
         val customCssFile = File(extensionDir, "custom.css")
+        val iconFile = File(extensionDir, "icon.png")
         val manifest = JSONObject()
             .put("id", listing.id)
             .put("name", listing.name)
@@ -524,6 +567,10 @@ object ExtensionRepositoryManager {
         }
         listOf(backupBundle, backupMetadata, backupCustomJs, backupCustomCss).forEach(File::delete)
 
+        if (iconBytes != null) {
+            runCatching { iconFile.writeBytes(iconBytes) }
+        }
+
         InstalledExtension(
             id = listing.id,
             name = listing.name,
@@ -540,6 +587,7 @@ object ExtensionRepositoryManager {
             hasUpdate = listing.hasUpdate,
             customJsPath = customJsFile.takeIf { customJsBytes != null && it.isFile }?.absolutePath,
             customCssPath = customCssFile.takeIf { customCssBytes != null && it.isFile }?.absolutePath,
+            localIconPath = iconFile.takeIf { it.isFile }?.absolutePath,
         ).also { ExtensionProviderRegistry.notifyChanged() }
     }
 
@@ -568,6 +616,7 @@ object ExtensionRepositoryManager {
                     hasUpdate = json.optBoolean("hasUpdate", false),
                     customJsPath = File(directory, "custom.js").takeIf { it.isFile }?.absolutePath,
                     customCssPath = File(directory, "custom.css").takeIf { it.isFile }?.absolutePath,
+                    localIconPath = File(directory, "icon.png").takeIf { it.isFile }?.absolutePath,
                 )
             }.getOrNull()
         }.filterNotNull().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

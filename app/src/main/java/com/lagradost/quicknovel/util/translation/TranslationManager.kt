@@ -83,13 +83,15 @@ class TranslationManager {
         from: String,
         to: String,
         agent: TranslatorAgents,
+        engineMode: com.lagradost.quicknovel.util.translation.models.TranslationEngineMode =
+            com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.ORIGINAL,
         progress: suspend (Int, Int) -> Unit = { _, _ -> },
     ): List<String> {
         if (textList.isEmpty()) return emptyList()
 
         return when (agent) {
             TranslatorAgents.ONLINE -> {
-                GoogleTranslateOnline.onlineTranslate(textList, from, to, progress)
+                GoogleTranslateOnline.onlineTranslate(textList, from, to, progress, engineMode)
             }
 
             TranslatorAgents.OFFLINE -> {

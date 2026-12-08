@@ -23,6 +23,7 @@ object PawReadProver : MainAPI() {
     override val iconId = R.drawable.pawread
     override val hasMainPage = true
     override val hasReviews = true
+    override val usesCloudFlareKiller = true
     override val mainCategories = listOf(
         "All" to "all-",
         "Completed" to "wanjie-",

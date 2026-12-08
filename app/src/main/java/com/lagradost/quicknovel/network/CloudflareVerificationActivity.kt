@@ -102,6 +102,17 @@ class CloudflareVerificationActivity : AppCompatActivity() {
     private var isLoadingPage: Boolean = false
     private var verifiedResult = false
     private var completed = false
+    private val mainHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    private var lastPageFinishedMs: Long = 0L
+    private var initialCookiesSnapshot: Map<String, String> = emptyMap()
+    private val verificationPollRunnable = object : Runnable {
+        override fun run() {
+            if (!completed && isVerificationMode) {
+                evaluateVerificationState(webView, currentUrl)
+                mainHandler.postDelayed(this, 650L)
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,6 +126,7 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         currentUrl = targetUrl
         isVerificationMode = intent.getStringExtra(EXTRA_MODE) != MODE_BROWSER
         initialHost = runCatching { URI(targetUrl).host.orEmpty() }.getOrDefault("")
+        initialCookiesSnapshot = readSiteCookies(targetUrl)
 
         val dp = resources.displayMetrics.density
         fun px(value: Int): Int = (value * dp).toInt()
@@ -365,6 +377,7 @@ class CloudflareVerificationActivity : AppCompatActivity() {
                     runCatching { CookieManager.getInstance().flush() }
                     val urlNow = finishedUrl ?: view?.url ?: currentUrl
                     currentUrl = urlNow
+                    lastPageFinishedMs = android.os.SystemClock.elapsedRealtime()
                     if (!urlBar.hasFocus()) {
                         urlBar.setText(urlNow)
                     }
@@ -374,48 +387,29 @@ class CloudflareVerificationActivity : AppCompatActivity() {
                     }
 
                     updateNavButtons()
-
-                    val cookies = runCatching { CookiesUtils.getAllCookiesForUrl(urlNow) }.getOrDefault(emptyMap())
-                    val hasClearanceOrSession = cookies.containsKey("cf_clearance") || cookies.containsKey("fr_read")
-
-                    // Inspect page DOM to know whether Cloudflare / Turnstile / Fenrir gate is still displayed.
-                    view?.evaluateJavascript(
-                        """
-                        (function() {
-                          var t = (document.title || '').toLowerCase();
-                          var b = (document.body && document.body.innerText ? document.body.innerText.slice(0, 2000) : '').toLowerCase();
-                          var challenged = !!(
-                            document.querySelector('#challenge-form') ||
-                            document.querySelector('#challenge-running') ||
-                            document.querySelector('.cf-turnstile') ||
-                            document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
-                            t.indexOf('just a moment') !== -1 ||
-                            t.indexOf('attention required') !== -1 ||
-                            b.indexOf('verifying access') !== -1 ||
-                            b.indexOf("confirm you're human") !== -1 ||
-                            b.indexOf('please complete the turnstile') !== -1
-                          );
-                          return challenged ? 'CHALLENGED' : 'CLEAR';
-                        })();
-                        """.trimIndent()
-                    ) { state ->
-                        val cleanState = state?.trim('"')
-                        if (cleanState == "CHALLENGED") {
-                            statusContainer.visibility = View.VISIBLE
-                            statusContainer.setBackgroundColor(Color.parseColor("#2A2230"))
-                            statusView.setTextColor(Color.parseColor("#F5DCE8"))
-                            statusView.text = "Challenge active on $hostNow. Complete it below, then tap Done & Retry."
-                        } else if (hasClearanceOrSession || (cleanState == "CLEAR" && isVerificationMode)) {
-                            verifiedResult = true
-                            if (isVerificationMode) {
-                                statusContainer.visibility = View.VISIBLE
-                                statusContainer.setBackgroundColor(Color.parseColor("#1D3B2A"))
-                                statusView.setTextColor(Color.parseColor("#D4F5DF"))
-                                statusView.text = "Session cookies saved for $hostNow. Tap Done & Retry."
-                                doneButton.text = "${getString(R.string.done_and_retry)} ✓"
-                            }
-                        }
+                    evaluateVerificationState(view, urlNow)
+                    if (isVerificationMode && !completed) {
+                        mainHandler.removeCallbacks(verificationPollRunnable)
+                        mainHandler.postDelayed(verificationPollRunnable, 650L)
                     }
+                }
+
+                @android.annotation.SuppressLint("NewApi")
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: android.webkit.RenderProcessGoneDetail?,
+                ): Boolean {
+                    runCatching {
+                        (view?.parent as? android.view.ViewGroup)?.removeView(view)
+                        view?.stopLoading()
+                        view?.destroy()
+                    }
+                    if (webView === view) {
+                        webView = null
+                    }
+                    errorBanner.text = "Verification browser process stopped. Reopen verification to continue."
+                    errorBanner.visibility = View.VISIBLE
+                    return true
                 }
             }
             loadUrl(targetUrl)
@@ -583,15 +577,111 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         }
     }
 
+    private fun readSiteCookies(url: String): Map<String, String> = runCatching {
+        val uri = URI(url)
+        val scheme = uri.scheme?.takeIf { it.isNotBlank() } ?: "https"
+        val host = uri.host?.takeIf { it.isNotBlank() } ?: return emptyMap()
+        val combined = LinkedHashMap<String, String>()
+        listOf(
+            "$scheme://$host/",
+            "$scheme://$host/api/",
+            "$scheme://$host/api/read-token",
+            url,
+        ).forEach { probe ->
+            combined.putAll(CookiesUtils.getAllCookiesForUrl(probe))
+        }
+        combined
+    }.getOrDefault(emptyMap())
+
+    private fun evaluateVerificationState(view: WebView?, urlNow: String) {
+        if (completed || view == null) return
+        val hostNow = runCatching { URI(urlNow).host }.getOrNull()?.ifBlank { initialHost } ?: initialHost
+        val cookies = readSiteCookies(urlNow)
+        val isFenrir = hostNow.contains("fenrirealm.com", ignoreCase = true)
+        val hasFrRead = !cookies["fr_read"].isNullOrBlank()
+        val hasCfClearance = !cookies["cf_clearance"].isNullOrBlank()
+        val gainedNewCookie = cookies.any { (k, v) ->
+            v.isNotBlank() && initialCookiesSnapshot[k] != v
+        }
+
+        view.evaluateJavascript(
+            """
+            (function() {
+              var t = (document.title || '').toLowerCase();
+              var b = (document.body && document.body.innerText ? document.body.innerText.slice(0, 2500) : '').toLowerCase();
+              var challenged = !!(
+                document.querySelector('#challenge-form') ||
+                document.querySelector('#challenge-running') ||
+                document.querySelector('.cf-turnstile') ||
+                document.querySelector('[data-sitekey]') ||
+                document.querySelector('iframe[src*="challenges.cloudflare.com"]') ||
+                t.indexOf('just a moment') !== -1 ||
+                t.indexOf('attention required') !== -1 ||
+                b.indexOf('verifying access') !== -1 ||
+                b.indexOf("confirm you're human") !== -1 ||
+                b.indexOf('please complete the turnstile') !== -1
+              );
+              return challenged ? 'CHALLENGED' : 'CLEAR';
+            })();
+            """.trimIndent()
+        ) { state ->
+            if (completed || !isVerificationMode) return@evaluateJavascript
+            val cleanState = state?.trim('"')
+            val settledAfterHydration =
+                android.os.SystemClock.elapsedRealtime() - lastPageFinishedMs >= 1_400L
+
+            val readyByCookies = if (isFenrir) {
+                hasFrRead || (hasCfClearance && cleanState == "CLEAR" && settledAfterHydration)
+            } else {
+                hasCfClearance || (gainedNewCookie && cleanState == "CLEAR")
+            }
+
+            if (cleanState == "CHALLENGED" && !(isFenrir && hasFrRead)) {
+                verifiedResult = false
+                statusContainer.visibility = View.VISIBLE
+                statusContainer.setBackgroundColor(Color.parseColor("#2A2230"))
+                statusView.setTextColor(Color.parseColor("#F5DCE8"))
+                statusView.text = if (isFenrir) {
+                    "Complete the Turnstile check on $hostNow to mint your reading session, then tap Done & Retry."
+                } else {
+                    "Challenge active on $hostNow. Complete it below, then tap Done & Retry."
+                }
+                doneButton.text = getString(R.string.done_and_retry)
+            } else if (readyByCookies || (cleanState == "CLEAR" && settledAfterHydration && !isFenrir)) {
+                verifiedResult = true
+                statusContainer.visibility = View.VISIBLE
+                statusContainer.setBackgroundColor(Color.parseColor("#1D3B2A"))
+                statusView.setTextColor(Color.parseColor("#D4F5DF"))
+                statusView.text = "Session cookies saved for $hostNow. Tap Done & Retry."
+                doneButton.text = "${getString(R.string.done_and_retry)} ✓"
+            }
+        }
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(verificationPollRunnable)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isVerificationMode && !completed && lastPageFinishedMs > 0L) {
+            mainHandler.removeCallbacks(verificationPollRunnable)
+            mainHandler.postDelayed(verificationPollRunnable, 500L)
+        }
+    }
+
     private fun finishWithResult(verified: Boolean) {
         if (completed) return
         completed = true
+        mainHandler.removeCallbacks(verificationPollRunnable)
         runCatching { CookieManager.getInstance().flush() }
         CloudflareChallengeManager.onVerificationFinished(verified)
         finish()
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(verificationPollRunnable)
         webView?.stopLoading()
         webView?.destroy()
         webView = null

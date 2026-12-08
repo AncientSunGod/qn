@@ -1,0 +1,756 @@
+2026-12-07 19:54:17 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:17 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:17 22729-22729 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity} checkFinished=false 2
+
+2026-12-07 19:54:17 22729-22729 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 19:54:17 22729-22729 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(848, 1698), lastSurfaceSize:Point(848, 1698), format:-2, blastBufferQueue:null
+
+2026-12-07 19:54:18 22729-22729 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-07 19:54:18 22729-22729 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:null
+
+2026-12-07 19:54:18 22729-22729 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 19:54:20 22729-22729 InsetsController D Setting requestedVisibleTypes to -1 (was -9)
+
+2026-12-07 19:54:20 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:20 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:20 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:20 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:20 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:21 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 VRI[PopupWindow:ea416bf] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 VRI[PopupWindow:ea416bf] W handleResized abandoned!
+
+2026-12-07 19:54:21 22729-22729 Quality I local:ime_anim_jank,pkgName:com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME,flag:2,jankCount:1,jankCountLocal:1,preCount:21
+
+2026-12-07 19:54:24 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:24 22729-22729 InsetsController D Setting requestedVisibleTypes to -9 (was -1)
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:24 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:30 22729-22891 QualityInfo I anim_jank|cost:13379940|action:8|scene:1000
+
+2026-12-07 19:54:31 22729-22891 QualityInfo I anim_jank|cost:9308265|action:8|scene:1000
+
+2026-12-07 19:54:32 22729-22891 QualityInfo I anim_jank|cost:7855206|action:8|scene:1000
+
+2026-12-07 19:54:33 22729-22891 QualityInfo I anim_jank|cost:11333364|action:8|scene:1000
+
+2026-12-07 19:54:35 22729-22891 QualityInfo I anim_jank|cost:12382592|action:8|scene:1000
+
+2026-12-07 19:54:36 22729-22891 QualityInfo I anim_jank|cost:12081278|action:8|scene:1000
+
+2026-12-07 19:54:36 22729-22891 QualityInfo I anim_jank|cost:11639554|action:8|scene:1000
+
+2026-12-07 19:54:37 22729-22891 QualityInfo I anim_jank|cost:8744298|action:8|scene:1000
+
+2026-12-07 19:54:44 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:44 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:44 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:44 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:46 22729-22891 QualityInfo I anim_jank|cost:12415156|action:8|scene:1000
+
+2026-12-07 19:54:47 22729-22729 InsetsController D Setting requestedVisibleTypes to -1 (was -9)
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:47 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:50 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:50 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:50 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:50 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:51 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:51 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:51 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:51 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:52 22729-22729 InsetsController D Setting requestedVisibleTypes to -9 (was -1)
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:52 22729-22729 VRI[MainActivity] W handleResized abandoned!
+
+2026-12-07 19:54:53 22729-22729 Quality I UISlowBinder:254833923
+
+2026-12-07 19:54:55 22729-22891 QualityInfo I anim_jank|cost:10675828|action:8|scene:1000
+
+2026-12-07 19:54:58 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:59 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:54:59 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:55:09 22729-22891 QualityInfo I anim_jank|cost:14234565|action:8|scene:1000
+
+2026-12-07 19:55:11 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:55:13 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:55:30 22729-22891 QualityInfo I anim_jank|cost:15007466|action:8|scene:1000
+
+2026-12-07 19:56:06 22729-22729 WindowOnBackDispatcher D onBackInvoked callback: androidx.navigationevent.OnBackInvokedInput$createOnBackAnimationCallback$1@80ee901, animationCallback is null
+
+2026-12-07 19:56:06 22729-23936 skia D SkJpegCodec::onGetPixels + (450, 600)
+
+2026-12-07 19:56:06 22729-23936 DMABUFHEAPS I Using DMA-BUF heap named: mtk_mm
+
+2026-12-07 19:56:06 22729-23936 skia D stream getLength() supported, buffer addr 0x7b3bc6c000 length 157056
+
+2026-12-07 19:56:06 22729-23936 skia D LoadInputStreamToMem va 0x7b3bc6c000  size 157056
+
+2026-12-07 19:56:06 22729-23936 skia D SkJpegCodec::onGetPixels -
+
+2026-12-07 19:56:07 22729-22738 uicknovel.debug I Background concurrent mark compact GC freed 17MB AllocSpace bytes, 46(2240KB) LOS objects, 36% free, 41MB/65MB, paused 2.009ms,4.961ms total 322.548ms
+
+2026-12-07 19:56:07 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007aaf839440, surface=NULL
+
+2026-12-07 19:56:07 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007aaf838180, surface=NULL
+
+2026-12-07 19:56:07 22729-29623 System.out I Exception in NiceHttp: java.io.IOException Canceled
+
+2026-12-07 19:56:07 22729-29623 System.err W java.io.IOException: Canceled
+
+2026-12-07 19:56:07 22729-29623 System.err W at okhttp3.internal.http.RetryAndFollowUpInterceptor.intercept(RetryAndFollowUpInterceptor.kt:70)
+
+2026-12-07 19:56:07 22729-29623 System.err W at okhttp3.internal.http.RealInterceptorChain.proceed(RealInterceptorChain.kt:126)
+
+2026-12-07 19:56:07 22729-29623 System.err W at com.lagradost.quicknovel.network.CloudflareKiller$intercept$1.invokeSuspend(CloudflareKiller.kt:115)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:256)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:54)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt__BuildersKt.runBlockingImpl(Builders.kt:30)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt.runBlockingImpl(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt__Builders_concurrentKt.runBlockingK(Builders.concurrent.kt:172)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt.runBlockingK(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt__Builders_concurrentKt.runBlockingK$default(Builders.concurrent.kt:157)
+
+2026-12-07 19:56:07 22729-29623 System.err W at kotlinx.coroutines.BuildersKt.runBlockingK$default(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29623 System.err W at com.lagradost.quicknovel.network.CloudflareKiller.intercept(CloudflareKiller.kt:94)
+
+2026-12-07 19:56:07 22729-29623 System.err W at okhttp3.internal.http.RealInterceptorChain.proceed(RealInterceptorChain.kt:126)
+
+2026-12-07 19:56:07 22729-29623 System.err W at okhttp3.internal.connection.RealCall.getResponseWithInterceptorChain$okhttp(RealCall.kt:226)
+
+2026-12-07 19:56:07 22729-29623 System.err W at okhttp3.internal.connection.RealCall$AsyncCall.run(RealCall.kt:574)
+
+2026-12-07 19:56:07 22729-29623 System.err W at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+
+2026-12-07 19:56:07 22729-29623 System.err W at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+
+2026-12-07 19:56:07 22729-29623 System.err W at java.lang.Thread.run(Thread.java:1572)
+
+2026-12-07 19:56:07 22729-29727 System.out I Exception in NiceHttp: java.io.IOException Canceled
+
+2026-12-07 19:56:07 22729-29727 System.err W java.io.IOException: Canceled
+
+2026-12-07 19:56:07 22729-29727 System.err W at okhttp3.internal.http.RetryAndFollowUpInterceptor.intercept(RetryAndFollowUpInterceptor.kt:70)
+
+2026-12-07 19:56:07 22729-29727 System.err W at okhttp3.internal.http.RealInterceptorChain.proceed(RealInterceptorChain.kt:126)
+
+2026-12-07 19:56:07 22729-29727 System.err W at com.lagradost.quicknovel.network.CloudflareKiller$intercept$1.invokeSuspend(CloudflareKiller.kt:115)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.EventLoopImplBase.processNextEvent(EventLoop.common.kt:256)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BlockingCoroutine.joinBlocking(Builders.kt:54)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt__BuildersKt.runBlockingImpl(Builders.kt:30)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt.runBlockingImpl(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt__Builders_concurrentKt.runBlockingK(Builders.concurrent.kt:172)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt.runBlockingK(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt__Builders_concurrentKt.runBlockingK$default(Builders.concurrent.kt:157)
+
+2026-12-07 19:56:07 22729-29727 System.err W at kotlinx.coroutines.BuildersKt.runBlockingK$default(dex-id-b37287b6d4bab249a20742c3b0d2a702603ff185:1)
+
+2026-12-07 19:56:07 22729-29727 System.err W at com.lagradost.quicknovel.network.CloudflareKiller.intercept(CloudflareKiller.kt:94)
+
+2026-12-07 19:56:07 22729-29727 System.err W at okhttp3.internal.http.RealInterceptorChain.proceed(RealInterceptorChain.kt:126)
+
+2026-12-07 19:56:07 22729-29727 System.err W at okhttp3.internal.connection.RealCall.getResponseWithInterceptorChain$okhttp(RealCall.kt:226)
+
+2026-12-07 19:56:07 22729-29727 System.err W at okhttp3.internal.connection.RealCall$AsyncCall.run(RealCall.kt:574)
+
+2026-12-07 19:56:07 22729-29727 System.err W at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1100)
+
+2026-12-07 19:56:07 22729-29727 System.err W at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:624)
+
+2026-12-07 19:56:07 22729-29727 System.err W at java.lang.Thread.run(Thread.java:1572)
+
+2026-12-07 19:56:07 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:07 22729-23377 PowerHalMgrImpl I hdl:4355501, pid:22729
+
+2026-12-07 19:56:07 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:07 22729-23377 PowerHalMgrImpl I hdl:4355502, pid:22729
+
+2026-12-07 19:56:08 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:08 22729-23377 PowerHalMgrImpl I hdl:4355506, pid:22729
+
+2026-12-07 19:56:08 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:08 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:08 22729-23377 PowerHalMgrImpl I hdl:4355507, pid:22729
+
+2026-12-07 19:56:08 22729-22891 QualityInfo I anim_jank|cost:19322665|action:8|scene:1000
+
+2026-12-07 19:56:08 22729-23377 PowerHalMgrImpl I hdl:4355513, pid:22729
+
+2026-12-07 19:56:09 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:09 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:09 22729-23377 PowerHalMgrImpl I hdl:4355514, pid:22729
+
+2026-12-07 19:56:09 22729-22891 QualityInfo I anim_jank|cost:6562461|action:8|scene:1000
+
+2026-12-07 19:56:09 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:09 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:09 22729-22729 COMPACT I showToast = java.lang.IllegalStateException: LNReader extension 'Novel Ping' failed during popularNovels: Error: Unsupported LNReader module import: @libs/pluginError (qn-compatibility.js#1447)
+
+2026-12-07 19:56:09 22729-22729 Toast E setGravity() shouldn't be called on text toasts, the values won't be used
+
+2026-12-07 19:56:09 22729-22729 WindowManager D Add to mViews: androidx.cardview.widget.CardView{9915281 V.E...... ......ID 0,0-0,0 #7f0a0349 app:id/toast_layout_root alpha=1.0 viewInfo = },pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 19:56:09 22729-22891 skia D setRusSupported enable 0
+
+2026-12-07 19:56:09 22729-22729 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@c573914
+
+2026-12-07 19:56:09 22729-22729 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@c573914
+
+2026-12-07 19:56:09 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:09 22729-22729 BufferQueueConsumer D [](id:58c900000024,api:0,p:-1,c:22729) connect: controlledByApp=false
+
+2026-12-07 19:56:09 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#36(BLAST Consumer)36](id:58c900000024,api:0,p:-1,c:22729) setMaxAcquiredBufferCount: 4
+
+2026-12-07 19:56:09 22729-22891 HWUI D createSurface new attribs array
+
+2026-12-07 19:56:09 22729-22891 libEGL D this is from skia gles
+
+2026-12-07 19:56:09 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=Toast)/@0x15896ac,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:09 22729-22891 BLASTBufferQueue D [VRI[Toast][Toast]#36](f:0,a:1) acquireNextBufferLocked size=672x267 mFrameNumber=1 applyTransaction=true mTimestamp=3442774606551358(auto) mPendingTransactions.size=0 graphicBufferId=97620311671007 transform=0
+
+2026-12-07 19:56:09 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:09 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:10 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:10 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:10 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:10 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:10 22729-22729 COMPACT I showToast = java.lang.IllegalStateException: LNReader extension 'Novel Ping' failed during popularNovels: Error: Unsupported LNReader module import: @libs/pluginError (qn-compatibility.js#1447)
+
+2026-12-07 19:56:10 22729-22729 Toast E setGravity() shouldn't be called on text toasts, the values won't be used
+
+2026-12-07 19:56:10 22729-22729 OplusScrollToTopManager D Toast,window dying
+
+2026-12-07 19:56:10 22729-22729 OplusScrollToTopManager D Toast,unregisterSystemUIBroadcastReceiver
+
+2026-12-07 19:56:10 22729-22729 OplusScrollToTopManager D Toast, unregisterSystemUIBroadcastReceiver failed java.lang.IllegalArgumentException: Receiver not registered: android.view.OplusScrollToTopManager$2@a86917a
+
+2026-12-07 19:56:10 22729-22729 HWUI D RenderProxy::destroy: this=0xb400007a8b2c9b00, mContext=0xb4000073eb322ec0
+
+2026-12-07 19:56:10 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007b391e7d80, surface=NULL
+
+2026-12-07 19:56:10 22729-22729 BLASTBufferQueue D [VRI[Toast][Toast]#36](f:0,a:2) destructor()
+
+2026-12-07 19:56:10 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#36(BLAST Consumer)36](id:58c900000024,api:0,p:-1,c:22729) disconnect
+
+2026-12-07 19:56:10 22729-22729 WindowManager D Add to mViews: androidx.cardview.widget.CardView{9fd6a60 V.E...... ......ID 0,0-0,0 #7f0a0349 app:id/toast_layout_root alpha=1.0 viewInfo = },pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 19:56:10 22729-22891 skia D setRusSupported enable 0
+
+2026-12-07 19:56:10 22729-22729 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@22eddbf
+
+2026-12-07 19:56:10 22729-22729 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@22eddbf
+
+2026-12-07 19:56:10 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:11 22729-22729 BufferQueueConsumer D [](id:58c900000025,api:0,p:-1,c:22729) connect: controlledByApp=false
+
+2026-12-07 19:56:11 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#37(BLAST Consumer)37](id:58c900000025,api:0,p:-1,c:22729) setMaxAcquiredBufferCount: 4
+
+2026-12-07 19:56:11 22729-22891 HWUI D createSurface new attribs array
+
+2026-12-07 19:56:11 22729-22891 libEGL D this is from skia gles
+
+2026-12-07 19:56:11 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=Toast)/@0x734c5b7,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:11 22729-22891 BLASTBufferQueue D [VRI[Toast][Toast]#37](f:0,a:1) acquireNextBufferLocked size=672x267 mFrameNumber=1 applyTransaction=true mTimestamp=3442775632958435(auto) mPendingTransactions.size=0 graphicBufferId=97620311671012 transform=0
+
+2026-12-07 19:56:11 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:11 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:11 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:11 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:11 22729-22729 WindowOnBackDispatcher D onBackInvoked callback: androidx.navigationevent.OnBackInvokedInput$createOnBackAnimationCallback$1@80ee901, animationCallback is null
+
+2026-12-07 19:56:11 22729-23377 PowerHalMgrImpl I hdl:4355524, pid:22729
+
+2026-12-07 19:56:12 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:12 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:12 22729-22729 COMPACT I showToast = java.lang.IllegalStateException: LNReader extension 'Novel Ping' failed during popularNovels: Error: Unsupported LNReader module import: @libs/pluginError (qn-compatibility.js#1447)
+
+2026-12-07 19:56:12 22729-22729 Toast E setGravity() shouldn't be called on text toasts, the values won't be used
+
+2026-12-07 19:56:12 22729-22729 OplusScrollToTopManager D Toast,window dying
+
+2026-12-07 19:56:12 22729-22729 OplusScrollToTopManager D Toast,unregisterSystemUIBroadcastReceiver
+
+2026-12-07 19:56:12 22729-22729 OplusScrollToTopManager D Toast, unregisterSystemUIBroadcastReceiver failed java.lang.IllegalArgumentException: Receiver not registered: android.view.OplusScrollToTopManager$2@9a227a1
+
+2026-12-07 19:56:12 22729-22729 HWUI D RenderProxy::destroy: this=0xb400007a8b2ca400, mContext=0xb400007b39d19cc0
+
+2026-12-07 19:56:12 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007aaf8387c0, surface=NULL
+
+2026-12-07 19:56:12 22729-22729 BLASTBufferQueue D [VRI[Toast][Toast]#37](f:0,a:2) destructor()
+
+2026-12-07 19:56:12 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#37(BLAST Consumer)37](id:58c900000025,api:0,p:-1,c:22729) disconnect
+
+2026-12-07 19:56:12 22729-22729 WindowManager D Add to mViews: androidx.cardview.widget.CardView{f9d3d47 V.E...... ......ID 0,0-0,0 #7f0a0349 app:id/toast_layout_root alpha=1.0 viewInfo = },pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 19:56:12 22729-22891 skia D setRusSupported enable 0
+
+2026-12-07 19:56:12 22729-22729 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@5db9f12
+
+2026-12-07 19:56:12 22729-22729 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@5db9f12
+
+2026-12-07 19:56:12 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:12 22729-22729 BufferQueueConsumer D [](id:58c900000026,api:0,p:-1,c:22729) connect: controlledByApp=false
+
+2026-12-07 19:56:12 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#38(BLAST Consumer)38](id:58c900000026,api:0,p:-1,c:22729) setMaxAcquiredBufferCount: 4
+
+2026-12-07 19:56:12 22729-22891 HWUI D createSurface new attribs array
+
+2026-12-07 19:56:12 22729-22891 libEGL D this is from skia gles
+
+2026-12-07 19:56:12 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=Toast)/@0xe87fe6a,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:12 22729-22891 BLASTBufferQueue D [VRI[Toast][Toast]#38](f:0,a:1) acquireNextBufferLocked size=672x267 mFrameNumber=1 applyTransaction=true mTimestamp=3442777414796281(auto) mPendingTransactions.size=0 graphicBufferId=97620311671018 transform=0
+
+2026-12-07 19:56:12 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:12 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:12 22729-22891 VRI[Toast] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:12 22729-22729 VRI[Toast] D draw finished. seqId=0
+
+2026-12-07 19:56:13 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:14 22729-22729 VRI[MainActivity] D onFocusEvent false
+
+2026-12-07 19:56:14 22729-22729 OplusScrollToTopManager D Toast,window dying
+
+2026-12-07 19:56:14 22729-22729 OplusScrollToTopManager D Toast,unregisterSystemUIBroadcastReceiver
+
+2026-12-07 19:56:14 22729-22729 OplusScrollToTopManager D Toast, unregisterSystemUIBroadcastReceiver failed java.lang.IllegalArgumentException: Receiver not registered: android.view.OplusScrollToTopManager$2@af0181f
+
+2026-12-07 19:56:14 22729-22729 HWUI D RenderProxy::destroy: this=0xb400007b3907ec00, mContext=0xb400007b3a047280
+
+2026-12-07 19:56:14 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007a8b2e9340, surface=NULL
+
+2026-12-07 19:56:14 22729-22729 BLASTBufferQueue D [VRI[Toast][Toast]#38](f:0,a:2) destructor()
+
+2026-12-07 19:56:14 22729-22729 BufferQueueConsumer D [VRI[Toast][Toast]#38(BLAST Consumer)38](id:58c900000026,api:0,p:-1,c:22729) disconnect
+
+2026-12-07 19:56:15 22729-22761 OplusScrollToTopManager D com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity,This com.android.internal.policy.DecorView{9afc3ef V.E...... R....... 0,0-720,1570 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to false
+
+2026-12-07 19:56:16 22729-23289 OplusGraphicsEvent D FRTC type change to 1, rate: 1, info: false
+
+2026-12-07 19:56:16 22729-23289 GuiUtils I VRR [FRTC] s client update frtcType from 0 to 1
+
+2026-12-07 19:56:16 22729-23289 GuiUtils I VRR [FRTC] s client update frtcRate from 0 to 1
+
+2026-12-07 19:56:16 22729-23289 OplusGraphicsEvent D FRTC type change to 0, rate: 0, info: false
+
+2026-12-07 19:56:16 22729-23289 GuiUtils I VRR [FRTC] s client update frtcType from 1 to 0
+
+2026-12-07 19:56:16 22729-23289 GuiUtils I VRR [FRTC] s client update frtcRate from 1 to 0
+
+2026-12-07 19:56:16 22729-23289 VRI[MainActivity] D dispatchAppVisibility visible:false mUpcomingWindowFocus:false
+
+2026-12-07 19:56:16 22729-22729 VRI[MainActivity] D visibilityChanged oldVisibility=true newVisibility=false
+
+2026-12-07 19:56:16 22729-22729 HWUI D RenderProxy::destroy: this=0xb400007aae5c1200, mContext=0xb400007a94445a00
+
+2026-12-07 19:56:16 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007aaf839bc0, surface=NULL
+
+2026-12-07 19:56:16 22729-22729 ViewRootImplExtImpl D wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 720, 1570), relayoutAsync=false, flags=0, newFlags=823143680, title=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity
+
+2026-12-07 19:56:16 22729-22729 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-07 19:56:16 22729-22729 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#27](f:0,a:3) destructor()
+
+2026-12-07 19:56:16 22729-22729 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#27(BLAST Consumer)27](id:58c90000001b,api:0,p:-1,c:22729) disconnect
+
+2026-12-07 19:56:16 22729-22729 VRI[MainActivity] D setWindowStopped stopped:true
+
+2026-12-07 19:56:16 22729-22729 AutofillManager I onInvisibleForAutofill(): expiringResponse
+
+2026-12-07 19:56:16 22729-22729 WindowOnBackDispatcher W sendCancelIfRunning: isInProgress=false callback=androidx.navigationevent.OnBackInvokedInput$createOnBackAnimationCallback$1@80ee901
+
+2026-12-07 19:56:16 22729-22729 ImeTracker I com.lagradost.quicknovel.debug:f21abdb0: onRequestHide at ORIGIN_CLIENT reason HIDE_WINDOW_LOST_FOCUS fromUser false
+
+2026-12-07 19:56:16 22729-22729 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-07 19:56:16 22729-22729 ImeTracker I com.lagradost.quicknovel.debug:f21abdb0: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+
+2026-12-07 19:56:16 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007b391e7d80, surface=NULL
+
+2026-12-07 19:56:16 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007aaf8387c0, surface=NULL
+
+2026-12-07 19:56:16 22729-22891 HWUI D SkiaOpenGLPipeline::setSurface: this=0xb400007a8b2e9340, surface=NULL
+
+2026-12-07 19:56:17 22729-25615 VRI[MainActivity] D dispatchAppVisibility visible:true mUpcomingWindowFocus:false
+
+2026-12-07 19:56:17 22729-22729 VRI[MainActivity] D setWindowStopped stopped:false
+
+2026-12-07 19:56:17 22729-22729 ViewRootImpl D Skipping stats log for color mode
+
+2026-12-07 19:56:17 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:17 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:17 22729-22729 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity} checkFinished=false 2
+
+2026-12-07 19:56:17 22729-22729 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 19:56:17 22729-22729 ViewRootImplExtImpl D wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 720, 1570), relayoutAsync=false, flags=0, newFlags=823143680, title=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity
+
+2026-12-07 19:56:17 22729-22729 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-07 19:56:17 22729-22729 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:null
+
+2026-12-07 19:56:17 22729-22729 BufferQueueConsumer D [](id:58c900000027,api:0,p:-1,c:22729) connect: controlledByApp=false
+
+2026-12-07 19:56:17 22729-22729 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#39(BLAST Consumer)39](id:58c900000027,api:0,p:-1,c:22729) setMaxAcquiredBufferCount: 4
+
+2026-12-07 19:56:17 22729-22891 HWUI D createSurface new attribs array
+
+2026-12-07 19:56:17 22729-22891 libEGL D this is from skia gles
+
+2026-12-07 19:56:17 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0x4024eef,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:17 22729-22891 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#39](f:0,a:1) acquireNextBufferLocked size=720x1570 mFrameNumber=1 applyTransaction=true mTimestamp=3442782335647435(auto) mPendingTransactions.size=0 graphicBufferId=97620311671029 transform=0
+
+2026-12-07 19:56:17 22729-22891 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:17 22729-22729 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 19:56:17 22729-22729 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-07 19:56:17 22729-22729 VRI[MainActivity] D onFocusEvent true
+
+2026-12-07 19:56:18 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:18 22729-22729 OplusViewDragTouchViewHelper D dispatchTouchView action = 1
+
+2026-12-07 19:56:18 22729-22729 OplusViewDragTouchViewHelper D dispatchTouchView action = 1
+
+2026-12-07 19:56:18 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:18 22729-22761 OplusScrollToTopManager D com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity,This com.android.internal.policy.DecorView{9afc3ef V.E...... R....... 0,0-720,1570 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+
+2026-12-07 19:56:18 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:18 22729-23377 PowerHalMgrImpl I hdl:4355554, pid:22729
+
+2026-12-07 19:56:19 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:19 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:19 22729-23377 PowerHalMgrImpl I hdl:4355555, pid:22729
+
+2026-12-07 19:56:19 22729-22891 QualityInfo I anim_jank|cost:3501770|action:8|scene:1000
+
+2026-12-07 19:56:19 22729-23377 PowerHalMgrImpl I hdl:4355561, pid:22729
+
+2026-12-07 19:56:19 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:19 22729-23377 PowerHalMgrImpl I hdl:4355562, pid:22729
+
+2026-12-07 19:56:19 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:19 22729-23377 PowerHalMgrImpl I hdl:4355566, pid:22729
+
+2026-12-07 19:56:20 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:20 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:20 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:20 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:20 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:20 22729-23377 PowerHalMgrImpl I hdl:4355567, pid:22729
+
+2026-12-07 19:56:20 22729-22891 QualityInfo I anim_jank|cost:10658125|action:8|scene:1000
+
+2026-12-07 19:56:20 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:20 22729-23377 PowerHalMgrImpl I hdl:4355571, pid:22729
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 VelocityTracker I LSQ2 speed rezero
+
+2026-12-07 19:56:21 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:21 22729-23377 PowerHalMgrImpl I hdl:4355572, pid:22729
+
+2026-12-07 19:56:21 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:21 22729-23377 PowerHalMgrImpl I hdl:4355576, pid:22729
+
+2026-12-07 19:56:21 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:21 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:21 22729-23377 PowerHalMgrImpl I hdl:4355577, pid:22729
+
+2026-12-07 19:56:21 22729-23377 PowerHalMgrImpl I hdl:4355581, pid:22729
+
+2026-12-07 19:56:21 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:21 22729-23377 PowerHalMgrImpl I hdl:4355582, pid:22729
+
+2026-12-07 19:56:22 22729-23377 PowerHalMgrImpl I hdl:4355583, pid:22729
+
+2026-12-07 19:56:22 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:22 22729-23377 PowerHalMgrImpl I hdl:4355587, pid:22729
+
+2026-12-07 19:56:22 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:22 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:22 22729-23377 PowerHalMgrImpl I hdl:4355588, pid:22729
+
+2026-12-07 19:56:22 22729-22891 QualityInfo I anim_jank|cost:42667385|action:8|scene:1000
+
+2026-12-07 19:56:23 22729-23377 PowerHalMgrImpl I hdl:4355594, pid:22729
+
+2026-12-07 19:56:23 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:23 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:23 22729-23377 PowerHalMgrImpl I hdl:4355595, pid:22729
+
+2026-12-07 19:56:24 22729-23377 PowerHalMgrImpl I hdl:4355599, pid:22729
+
+2026-12-07 19:56:24 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:24 22729-23377 PowerHalMgrImpl I hdl:4355600, pid:22729
+
+2026-12-07 19:56:24 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:24 22729-23377 PowerHalMgrImpl I hdl:4355604, pid:22729
+
+2026-12-07 19:56:24 22729-22729 ScrollIdentify I on fling
+
+2026-12-07 19:56:24 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:24 22729-23377 PowerHalMgrImpl I hdl:4355608, pid:22729
+
+2026-12-07 19:56:24 22729-23377 PowerHalMgrImpl I hdl:4355609, pid:22729
+
+2026-12-07 19:56:25 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:25 22729-23377 PowerHalMgrImpl I hdl:4355610, pid:22729
+
+2026-12-07 19:56:25 22729-23377 PowerHalMgrImpl I hdl:4355611, pid:22729
+
+2026-12-07 19:56:26 22729-22729 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-07 19:56:26 22729-22729 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-07 19:56:26 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:26 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:26 22729-22729 WindowManager D Add to mViews: com.android.internal.policy.DecorView{1a2137a V.E...... R.....I. 0,0-0,0 alpha=1.0 viewInfo = }[MainActivity],pkg= com.lagradost.quicknovel.debug
+
+2026-12-07 19:56:26 22729-22891 skia D setRusSupported enable 0
+
+2026-12-07 19:56:26 22729-22729 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@77b8521
+
+2026-12-07 19:56:26 22729-22729 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@77b8521
+
+2026-12-07 19:56:26 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:26 22729-22729 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@9500c50 hasOnBackInvokedCallBackEnabled
+
+2026-12-07 19:56:26 22729-22729 BufferQueueConsumer D [](id:58c900000028,api:0,p:-1,c:22729) connect: controlledByApp=false
+
+2026-12-07 19:56:26 22729-22729 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#40(BLAST Consumer)40](id:58c900000028,api:0,p:-1,c:22729) setMaxAcquiredBufferCount: 4
+
+2026-12-07 19:56:26 22729-22891 HWUI D createSurface new attribs array
+
+2026-12-07 19:56:26 22729-22891 libEGL D this is from skia gles
+
+2026-12-07 19:56:26 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0xf2df8e9,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:26 22729-22891 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#40](f:0,a:1) acquireNextBufferLocked size=848x559 mFrameNumber=1 applyTransaction=true mTimestamp=3442791307138820(auto) mPendingTransactions.size=0 graphicBufferId=97620311671034 transform=0
+
+2026-12-07 19:56:26 22729-22891 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:26 22729-22729 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 19:56:26 22729-22729 VRI[MainActivity] D onFocusEvent false
+
+2026-12-07 19:56:26 22729-22729 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0xf2df8e9,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-07 19:56:26 22729-22891 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-07 19:56:26 22729-22729 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-07 19:56:26 22729-22729 VRI[MainActivity] D onFocusEvent true
+
+2026-12-07 19:56:26 22729-22729 ImeTracker I com.lagradost.quicknovel.debug:2a5eae48: onRequestHide at ORIGIN_CLIENT reason HIDE_WINDOW_LOST_FOCUS fromUser false
+
+2026-12-07 19:56:26 22729-22729 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-07 19:56:26 22729-22729 ImeTracker I com.lagradost.quicknovel.debug:2a5eae48: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+
+2026-12-07 19:56:26 22729-22729 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-07 19:56:26 22729-22729 ImeTracker I com.lagradost.quicknovel.debug:c0305f38: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+

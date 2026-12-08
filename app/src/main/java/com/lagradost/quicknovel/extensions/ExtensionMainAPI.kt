@@ -23,6 +23,14 @@ import java.nio.charset.StandardCharsets
  * Fragments are never sent to the website, but preserve LNReader's opaque path values so
  * a saved novel/chapter can still be loaded after the in-memory search result is gone.
  */
+internal fun resolveExtensionIconUrl(extension: InstalledExtension): String? {
+    val localFile = extension.localIconPath?.let(::File)?.takeIf(File::isFile)
+    if (localFile != null) {
+        return "file://${localFile.absolutePath}"
+    }
+    return extension.iconUrl
+}
+
 class ExtensionMainAPI internal constructor(
     private val extension: InstalledExtension,
     private val context: Context? = null,
@@ -35,6 +43,8 @@ class ExtensionMainAPI internal constructor(
     override val name: String = providerName
     override val mainUrl: String = extension.site.trimEnd('/')
     override val lang: String = normalizeLanguage(extension.language)
+    override val iconUrl: String? = resolveExtensionIconUrl(extension)
+    override val rateLimitTime: Long = 350L
     private val imageRequestHeaders: Map<String, String>? by lazy {
         val raw = execute("getImageRequestInit", JSONArray()) ?: return@lazy null
         val headers = runCatching { JSONObject(raw).optJSONObject("headers") }.getOrNull()
@@ -111,6 +121,8 @@ class ExtensionMainAPI internal constructor(
     }
 
     override suspend fun search(query: String): List<SearchResponse>? = withContext(Dispatchers.IO) {
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return@withContext emptyList()
         val combined = linkedMapOf<String, SearchResponse>()
         var receivedAnyPage = false
         var previousPageKey: List<String>? = null
@@ -120,7 +132,7 @@ class ExtensionMainAPI internal constructor(
             // beyond their final page. Keep valid earlier results in that case, but surface
             // a failure on the first page so the UI can explain the provider problem.
             val json = try {
-                executeRequired("searchNovels", JSONArray().put(query).put(page))
+                executeRequired("searchNovels", JSONArray().put(trimmedQuery).put(page))
             } catch (error: Exception) {
                 if (receivedAnyPage) break
                 throw error
@@ -298,6 +310,9 @@ class ExtensionMainAPI internal constructor(
         loadAdditionalChapterPages(path, novel)
         novel.put("url", url)
         novel.put("path", url)
+        if (!novel.has("requestedPath") && path.isNotBlank()) {
+            novel.put("requestedPath", path)
+        }
 
         val chapters = novel.optJSONArray("chapters") ?: JSONArray()
         for (index in 0 until chapters.length()) {
@@ -398,6 +413,8 @@ class ExtensionMainAPI internal constructor(
                     .findCloudflareChallenge(error)
                 val challengeCause = directCf ?: if (
                     msg.contains("Cloudflare protection", ignoreCase = true) ||
+                    msg.contains("Cloudflare is blocking", ignoreCase = true) ||
+                    msg.contains("Captcha error, please open in webview", ignoreCase = true) ||
                     msg.contains("open the plugin in WebView", ignoreCase = true) ||
                     msg.contains("open this chapter in WebView", ignoreCase = true) ||
                     msg.contains("Verify in WebView", ignoreCase = true) ||
@@ -430,12 +447,16 @@ class ExtensionMainAPI internal constructor(
     }
 
     private fun resolvePath(path: String): String {
-        if (path.startsWith("https://", true) || path.startsWith("http://", true)) return path
+        val cleanPath = path.trim()
+        if (cleanPath.startsWith("https://", true) || cleanPath.startsWith("http://", true)) {
+            return collapseDuplicatePathSlashes(cleanPath)
+        }
         // The opaque LNReader path is stored in our URL fragment below. Resolving it here
         // only needs a same-site placeholder URL; calling the JS bundle's resolveUrl once
         // per search result would re-parse/re-execute the entire bundle dozens of times.
         return runCatching {
-            URI("$mainUrl/").resolve(path.trimStart('/')).normalize().toString()
+            val normalizedRelative = cleanPath.replace(Regex("/+"), "/").trimStart('/')
+            URI("$mainUrl/").resolve(normalizedRelative).normalize().toString()
         }.getOrDefault("$mainUrl/")
     }
 
@@ -444,8 +465,16 @@ class ExtensionMainAPI internal constructor(
         val uri = URI(mainUrl + "/").resolve(sanitized).normalize()
         require(uri.scheme == "http" || uri.scheme == "https")
         require(!uri.host.isNullOrBlank() && uri.userInfo == null)
-        uri.toString()
+        collapseDuplicatePathSlashes(uri.toString())
     }.getOrNull()
+
+    private fun collapseDuplicatePathSlashes(url: String): String = runCatching {
+        val uri = URI(url)
+        val rawPath = uri.rawPath ?: return url
+        if (!rawPath.contains("//")) return url
+        val collapsedPath = rawPath.replace(Regex("/+"), "/")
+        URI(uri.scheme, uri.rawAuthority, collapsedPath, uri.rawQuery, uri.rawFragment).toString()
+    }.getOrDefault(url)
 
     private fun internalUrl(realUrl: String, pluginPath: String): String {
         val encoded = URLEncoder.encode(pluginPath, StandardCharsets.UTF_8.name())
@@ -470,7 +499,7 @@ class ExtensionMainAPI internal constructor(
         const val MAX_SEARCH_PAGES = 5
         const val MAX_SEARCH_RESULTS = 250
         const val MAX_CHAPTER_PAGES = 50
-        const val MAX_TOTAL_CHAPTERS = 10_000
+        const val MAX_TOTAL_CHAPTERS = 25_000
     }
 
     private fun stripInternalFragment(url: String): String =

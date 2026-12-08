@@ -1402,7 +1402,8 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.get("$mainUrl/build_in_search/?q=$query", headers = baseHeaders).document
+        val encodedQuery = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val document = app.get("$mainUrl/build_in_search/?q=$encodedQuery", headers = baseHeaders).document
         val headers = document.select("div > article > div.box_in[id='search result']")
         return headers.mapNotNull { h ->
             val name = h.selectFirst(" div > h2.title > a > b")?.text() ?: return@mapNotNull null
@@ -1434,19 +1435,23 @@ open class ReadfromnetAPI : MainAPI() {
             )
         )
 
-        for (c in 0..(chapters.size / 2)) {
-            if (chapters[c].attr("href").contains("category").not()) {
-                val cUrl = chapters[c].attr("href")
-                val cName = "page " + chapters[c].text()
-                data.add(newChapterData(name = cName, url = cUrl))
+        if (chapters.isNotEmpty()) {
+            val limit = ((chapters.size / 2) + 1).coerceAtMost(chapters.size)
+            for (c in 0 until limit) {
+                if (chapters[c].attr("href").contains("category").not()) {
+                    val cUrl = chapters[c].attr("href")
+                    val cName = "page " + chapters[c].text()
+                    data.add(newChapterData(name = cName, url = cUrl))
+                }
             }
         }
 
         data.sortWith { first, second ->
-            if (first.name.substringAfter(" ") != second.name.substringAfter(" ")) {
-                first.name.substringAfter(" ").toInt() - second.name.substringAfter(" ").toInt()
-            } else {
-                first.name.compareTo(second.name)
+            val firstNum = first.name.substringAfter(" ").trim().toIntOrNull()
+            val secondNum = second.name.substringAfter(" ").trim().toIntOrNull()
+            when {
+                firstNum != null && secondNum != null && firstNum != secondNum -> firstNum - secondNum
+                else -> first.name.compareTo(second.name)
             }
         }
 

@@ -1,10 +1,15 @@
 package com.lagradost.quicknovel
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class QuickStreamSessionStoreTest {
     private fun sampleData(name: String) = QuickStreamData(
@@ -62,5 +67,57 @@ class QuickStreamSessionStoreTest {
 
         val failure = runCatching { QuickStreamSessionStore.create(empty) }.exceptionOrNull()
         assertEquals("Cannot open a QuickStream with no chapters.", failure?.message)
+    }
+
+    @Test
+    fun diskBackedSessionRecoversAfterMemoryCacheEvictionAndDeletesOnRelease() {
+        QuickStreamSessionStore.clearForTests()
+        val dir = Files.createTempDirectory("quickstream-persist-test").toFile()
+        try {
+            val data = sampleData("Persisted Novel")
+            val id = QuickStreamSessionStore.createInDirectory(data, dir)
+            val diskFile = File(dir, "$id.json")
+            assertTrue(diskFile.isFile)
+
+            // Simulate process death by clearing the in-memory session cache.
+            QuickStreamSessionStore.clearForTests()
+
+            val restored = QuickStreamSessionStore.getFromDirectory(id, dir)
+            assertNotNull(restored)
+            assertEquals("Persisted Novel", restored?.meta?.name)
+            assertEquals("Chapter 1", restored?.data?.single()?.name)
+            assertEquals("https://example.com/chapter-1", restored?.data?.single()?.url)
+
+            QuickStreamSessionStore.releaseFromDirectory(id, dir)
+            assertFalse(diskFile.exists())
+            assertNull(QuickStreamSessionStore.getFromDirectory(id, dir))
+        } finally {
+            QuickStreamSessionStore.clearForTests()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun diskSessionDirectoryPrunesEntriesBeyondMaxDiskLimit() {
+        QuickStreamSessionStore.clearForTests()
+        val dir = Files.createTempDirectory("quickstream-prune-test").toFile()
+        try {
+            val ids = (1..28).map { index ->
+                QuickStreamSessionStore.createInDirectory(sampleData("Novel $index"), dir)
+                    .also { id ->
+                        // Ensure deterministic monotonic modification timestamps for pruning order.
+                        File(dir, "$id.json").setLastModified(1_700_000_000_000L + index * 1000L)
+                    }
+            }
+            val remainingFiles = dir.listFiles { file -> file.isFile && file.name.endsWith(".json") }.orEmpty()
+            assertEquals(24, remainingFiles.size)
+
+            // Oldest sessions should have been pruned; newest session remains recoverable.
+            QuickStreamSessionStore.clearForTests()
+            assertNotNull(QuickStreamSessionStore.getFromDirectory(ids.last(), dir))
+        } finally {
+            QuickStreamSessionStore.clearForTests()
+            dir.deleteRecursively()
+        }
     }
 }

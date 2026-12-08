@@ -33,6 +33,32 @@ internal fun shouldAttemptCloudflareRecovery(
         !cfRayHeader.isNullOrBlank()
 }
 
+internal fun resolveExtensionCloudflareRecoveryUrl(
+    requestUrl: String,
+    method: String,
+    referer: String?,
+): String {
+    val parsed = runCatching { java.net.URI(requestUrl) }.getOrNull() ?: return requestUrl
+    val path = parsed.rawPath.orEmpty()
+    val needsHtmlPage = !method.equals("GET", ignoreCase = true) ||
+        path.contains("/api/", ignoreCase = true)
+    if (!needsHtmlPage) return requestUrl
+
+    val safeReferer = referer?.trim()?.takeIf { candidate ->
+        val refUri = runCatching { java.net.URI(candidate) }.getOrNull() ?: return@takeIf false
+        val schemeOk = refUri.scheme.equals("http", ignoreCase = true) ||
+            refUri.scheme.equals("https", ignoreCase = true)
+        schemeOk &&
+            refUri.host?.equals(parsed.host, ignoreCase = true) == true &&
+            !refUri.rawPath.orEmpty().contains("/api/", ignoreCase = true)
+    }
+    if (safeReferer != null) return safeReferer
+
+    val scheme = parsed.scheme?.takeIf { it.isNotBlank() } ?: "https"
+    val authority = parsed.rawAuthority?.takeIf { it.isNotBlank() } ?: parsed.host.orEmpty()
+    return if (authority.isNotBlank()) "$scheme://$authority/" else requestUrl
+}
+
 /**
  * Bounded HTTP helper used by the restricted extension host bridge.
  *
@@ -232,7 +258,7 @@ object ExtensionHttpClient {
                         connection.setRequestProperty("Origin", derivedOrigin)
                     }
                 }
-                if (!hasExplicitCacheControl) {
+                if (!hasExplicitCacheControl && (currentMethod == "GET" || currentMethod == "HEAD")) {
                     connection.setRequestProperty("Cache-Control", "max-age=0")
                 }
                 // Reuse the app's normal WebView cookie jar so extensions can maintain
@@ -273,11 +299,12 @@ object ExtensionHttpClient {
                 // Persist it before handling either branch so the next navigation/retry sees
                 // the complete session, not only cookies from successful 2xx responses.
                 storeResponseCookies(connection, currentUrl)
-                // Some extensions concatenate `site + "/_next/..."` where `site` ends in `/`,
-                // producing `https://host//_next/...`. Retry once with a single slash if 404.
-                if (status == 404 && !collapsedDoubleSlash && parsedUrl.path.startsWith("//")) {
+                // Some extensions concatenate `site + "/_next/..."` or `path + "/chapter-1"` with
+                // extra slashes, producing `//` at the start or mid-path. Retry once collapsed on 404.
+                if (status == 404 && !collapsedDoubleSlash && parsedUrl.path.contains("//")) {
                     collapsedDoubleSlash = true
-                    val normalizedPath = "/" + parsedUrl.path.trimStart('/')
+                    val normalizedPath = parsedUrl.path.replace(Regex("/+"), "/")
+                        .let { if (it.startsWith("/")) it else "/$it" }
                     val queryPart = parsedUrl.query?.let { "?$it" }.orEmpty()
                     val portPart = if (parsedUrl.port != -1) ":${parsedUrl.port}" else ""
                     val fixedUrl = "${parsedUrl.protocol}://${parsedUrl.host}$portPart$normalizedPath$queryPart"
@@ -300,26 +327,56 @@ object ExtensionHttpClient {
                 ) {
                     webViewRecoveryAttempted = true
                     connection.disconnect()
-                    val targetHost = URL(currentUrl).host
-                    val browserSessionOpened = runCatching {
-                        // This overload preserves existing WebView cookies and uses the
-                        // app's browser resolver. The server still decides whether access
-                        // is allowed; if a second challenge is returned, surface verification.
+                    val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
+                        requestUrl = currentUrl,
+                        method = currentMethod,
+                        referer = callerReferer,
+                    )
+                    val targetHost = URL(recoveryUrl).host
+                    val cookiesBeforeMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
+                        }.getOrDefault("")
+                    )
+                    val clearanceBefore = cookiesBeforeMap["cf_clearance"]
+                    val browserSession = runCatching {
                         runBlocking {
                             WebViewResolver().resolveUsingWebView(
-                                url = currentUrl,
+                                url = recoveryUrl,
                                 requestCallBack = { request ->
-                                    request.url.host.equals(targetHost, ignoreCase = true)
+                                    if (!request.url.host.equals(targetHost, ignoreCase = true)) {
+                                        false
+                                    } else {
+                                        val nowCookies = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+                                            runCatching {
+                                                val cm = CookieManager.getInstance()
+                                                cm.getCookie(request.url.toString()).orEmpty() + ";" +
+                                                    cm.getCookie(recoveryUrl).orEmpty()
+                                            }.getOrDefault("")
+                                        )
+                                        val nowClearance = nowCookies["cf_clearance"]
+                                        !nowClearance.isNullOrBlank() && nowClearance != clearanceBefore
+                                    }
                                 },
-                                // The resolver's default 5 seconds can expire while Cloudflare's
-                                // browser-side challenge script is still retrying its verification.
-                                completionStabilityDelay = 12.seconds,
-                                maxTimeout = 22.seconds,
+                                completionStabilityDelay = 4.seconds,
+                                maxTimeout = 18.seconds,
                             )
                         }
-                    }.map { true }.getOrDefault(false)
+                    }.getOrNull()
+                    val cookiesAfterMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            cm.flush()
+                            (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
+                        }.getOrDefault("")
+                    )
+                    val clearanceAfter = cookiesAfterMap["cf_clearance"]
+                    val gainedClearanceCookie =
+                        (!clearanceAfter.isNullOrBlank() && clearanceAfter != clearanceBefore) ||
+                            (cookiesAfterMap.isNotEmpty() && cookiesAfterMap != cookiesBeforeMap)
+                    val browserSessionOpened = browserSession != null && gainedClearanceCookie
                     if (browserSessionOpened) {
-                        runCatching { CookieManager.getInstance().flush() }
                         return@repeat
                     }
                 }

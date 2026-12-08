@@ -122,9 +122,13 @@ fun TextVisualLine.toScroll(): ScrollIndex {
 }
 
 fun removeHighLightedText(tv: TextView) {
-    val wordToSpan: Spannable = SpannableString(tv.text)
+    val existing = tv.text as? android.text.Spanned
+    val hasRounded = existing?.getSpans<android.text.Annotation>(0, existing.length)
+        ?.any { it.value == "rounded" } == true
+    if (!hasRounded) return
 
-    val spans = wordToSpan.getSpans<android.text.Annotation>(0, tv.text.length)
+    val wordToSpan: Spannable = SpannableString(tv.text)
+    val spans = wordToSpan.getSpans<android.text.Annotation>(0, wordToSpan.length)
     var shouldUpdate = false
     for (s in spans) {
         if (s.value == "rounded") {
@@ -141,8 +145,23 @@ fun removeHighLightedText(tv: TextView) {
 
 fun setHighLightedText(tv: TextView, start: Int, end: Int) {
     try {
-        val wordToSpan: Spannable = SpannableString(tv.text)
         val length = tv.text.length
+        val safeStart = minOf(maxOf(start, 0), length)
+        val safeEnd = minOf(maxOf(end, safeStart), length)
+        val existingSpanned = tv.text as? android.text.Spanned
+        val existingAnnotations = existingSpanned?.getSpans<android.text.Annotation>(0, length)
+            ?.filter { it.value == "rounded" }
+            .orEmpty()
+        if (existingAnnotations.size == 1) {
+            val only = existingAnnotations.first()
+            if (existingSpanned!!.getSpanStart(only) == safeStart &&
+                existingSpanned.getSpanEnd(only) == safeEnd
+            ) {
+                return
+            }
+        }
+
+        val wordToSpan: Spannable = SpannableString(tv.text)
         val spans = wordToSpan.getSpans<android.text.Annotation>(0, length)
 
         // remove previous HighLighted text
@@ -151,12 +170,14 @@ fun setHighLightedText(tv: TextView, start: Int, end: Int) {
                 wordToSpan.removeSpan(s)
         }
 
-        wordToSpan.setSpan(
-            android.text.Annotation("", "rounded"),
-            minOf(maxOf(start, 0), length),
-            minOf(maxOf(end, 0), length),
-            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
+        if (safeEnd > safeStart) {
+            wordToSpan.setSpan(
+                android.text.Annotation("", "rounded"),
+                safeStart,
+                safeEnd,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
 
         tv.setText(wordToSpan, TextView.BufferType.SPANNABLE)
     } catch (t: Throwable) {
@@ -270,6 +291,10 @@ class TextAdapter(
     var config: TextConfig
 ) :
     NoStateAdapter<SpanDisplay>(DiffCallback()) {
+    companion object {
+        const val TTS_HIGHLIGHT_PAYLOAD = "TTS_HIGHLIGHT"
+    }
+
     private var currentTTSLine: TTSHelper.TTSLine? = null
 
     fun changeHeight(height: Int): Boolean {
@@ -498,6 +523,24 @@ class TextAdapter(
         )
     }*/
 
+    override fun onBindViewHolder(
+        holder: ViewHolderState<Any>,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.any { it == TTS_HIGHLIGHT_PAYLOAD }) {
+            val realPosition = position - headers
+            if (realPosition in 0 until immutableCurrentList.size) {
+                val item = getItem(realPosition)
+                if (item is TextSpan) {
+                    updateTTSLine(holder.view, item, currentTTSLine)
+                    return
+                }
+            }
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     override fun onBindContent(holder: ViewHolderState<Any>, item: SpanDisplay, position: Int) {
         val binding = holder.view
 
@@ -593,38 +636,56 @@ class TextAdapter(
 
         val cfChallenge = com.lagradost.quicknovel.network.CloudflareChallengeManager
             .findCloudflareChallenge(obj.cause)
-        if (cfChallenge != null) {
-            binding.root.text = "${obj.reason.asString(binding.root.context)}\n\nTap to open verification"
-        } else {
-            binding.root.setText(obj.reason)
+        val rawReason = obj.reason.asString(binding.root.context)
+            .lineSequence()
+            .takeWhile { line -> line.isNotBlank() }
+            .joinToString("\n")
+            .ifBlank { obj.reason.asString(binding.root.context) }
+        binding.failedMessage.text = rawReason
+
+        val triggerRetry = {
+            if (obj.cause == null) {
+                viewModel.switchVisibility()
+            } else {
+                showToast(txt(R.string.reload_chapter_format, (obj.index + 1).toString()))
+                if (obj.cause is MLException) {
+                    viewModel.reTranslateChapter(obj.index)
+                } else {
+                    viewModel.reloadChapter(obj.index)
+                }
+            }
         }
 
-        binding.root.setOnClickListener {
-            if (cfChallenge != null) {
+        val triggerVerify = {
+            val challenge = cfChallenge
+            if (challenge != null) {
                 val readerActivity = binding.root.context as? com.lagradost.quicknovel.ReadActivity2
                 if (readerActivity != null) {
-                    readerActivity.openCloudflareVerification(obj.index, cfChallenge.url)
+                    readerActivity.openCloudflareVerification(obj.index, challenge.url)
                 } else {
                     com.lagradost.quicknovel.network.CloudflareChallengeManager.launchVerification(
                         binding.root.context,
-                        cfChallenge.url,
+                        challenge.url,
                     ) {
                         viewModel.reloadChapter(obj.index)
                     }
                 }
-                return@setOnClickListener
             }
+        }
 
+        binding.failedVerifyButton.isVisible = cfChallenge != null
+        binding.failedVerifyButton.setOnClickListener { triggerVerify() }
+
+        binding.failedRetryButton.isVisible = obj.cause != null
+        binding.failedRetryButton.setOnClickListener { triggerRetry() }
+
+        binding.root.setOnClickListener {
             if (obj.cause == null) {
                 viewModel.switchVisibility()
-                return@setOnClickListener
-            }
-
-            showToast(txt(R.string.reload_chapter_format, (obj.index + 1).toString()))
-            if (obj.cause is MLException) {
-                viewModel.reTranslateChapter(obj.index)
+            } else if (cfChallenge != null) {
+                triggerVerify()
             } else {
-                viewModel.reloadChapter(obj.index)
+                triggerRetry()
             }
         }
     }
@@ -762,8 +823,10 @@ class TextAdapter(
             }
 
             is SingleFailedBinding -> {
-                config.setArgs(binding.root, CONFIG_COLOR or CONFIG_FONT or CONFIG_FONT_BOLD)
-                binding.root.minHeight = config.toolbarHeight
+                config.setArgs(binding.failedMessage, CONFIG_COLOR or CONFIG_FONT or CONFIG_FONT_BOLD)
+                binding.failedRetryButton.setTextColor(config.textColor)
+                binding.failedRetryButton.strokeColor = ColorStateList.valueOf(config.textColor)
+                binding.root.minimumHeight = config.toolbarHeight
             }
 
             is SingleFinishedChapterBinding -> {
@@ -842,7 +905,7 @@ class TextAdapter(
                 is TextSpan -> {
                     if (newItem !is TextSpan) return false
                     // don't check the span content as that does not change
-                    return newItem.end == oldItem.end && newItem.start == oldItem.start && newItem.index != oldItem.index
+                    return newItem.end == oldItem.end && newItem.start == oldItem.start && newItem.index == oldItem.index
                 }
 
                 is LoadingSpanned -> {

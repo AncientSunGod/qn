@@ -1,7 +1,7 @@
 package com.lagradost.quicknovel.providers
 
-import android.net.Uri
 import com.fasterxml.jackson.annotation.JsonProperty
+import java.net.URLEncoder
 import com.lagradost.quicknovel.ChapterData
 import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
@@ -417,7 +417,9 @@ open class NovelFireAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/search/?keyword=${Uri.encode(query.trim()).replace("%20", "+")}&page=1"
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = "$mainUrl/search/?keyword=${URLEncoder.encode(trimmed, "UTF-8")}&page=1"
         val document = app.get(url).document
 
         return document.select("ul.novel-list.chapters li.novel-item, ul.novel-list li.novel-item, li.novel-item")

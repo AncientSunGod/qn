@@ -1,7 +1,7 @@
 package com.lagradost.quicknovel.providers
 
-import android.net.Uri
 import com.lagradost.quicknovel.HeadMainPageResponse
+import java.net.URLEncoder
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
@@ -25,7 +25,11 @@ object NoBadNovelProvider : MainAPI() {
         val href = card.selectFirst("a[href*=/series/]")?.attr("href") ?: return null
 
         return newSearchResponse(name = title, url = href) {
-            posterUrl = fixUrlNull(card.selectFirst("img[src]")?.attr("src"))
+            posterUrl = fixUrlNull(
+                card.selectFirst("img")?.let { img ->
+                    img.attr("data-src").ifBlank { img.attr("src") }
+                }
+            )
         }
     }
 
@@ -43,7 +47,9 @@ object NoBadNovelProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/series?keyword=${Uri.encode(query, "UTF-8")}"
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val url = "$mainUrl/series?keyword=${URLEncoder.encode(trimmed, "UTF-8")}"
         val document = app.get(url).document
         return document.select(".grid > div").mapNotNull { parseCard(it) }
     }
@@ -66,7 +72,7 @@ object NoBadNovelProvider : MainAPI() {
 
             this.synopsis = document.selectFirst("#intro .content, .description, .summary-content, .novel-description")?.text()?.trim()
 
-            this.author = document.selectFirst("span.author, .info-item a[href*=author], body > div > main > div.bg-base-100.sm\\:bg-base-200.py-4.astro-HWRQY3JX > div > div.mx-4.sm\\:mx-0.sm\\:flex.relative.astro-HWRQY3JX > div > div.sm\\:grow.astro-HWRQY3JX > div.mt-3.sm\\:mt-4.text-sm.md\\:text-base.astro-HWRQY3JX > spna")?.text()?.trim()
+            this.author = document.selectFirst("span.author, .info-item a[href*=author], body > div > main > div.bg-base-100.sm\\:bg-base-200.py-4.astro-HWRQY3JX > div > div.mx-4.sm\\:mx-0.sm\\:flex.relative.astro-HWRQY3JX > div > div.sm\\:grow.astro-HWRQY3JX > div.mt-3.sm\\:mt-4.text-sm.md\\:text-base.astro-HWRQY3JX > span")?.text()?.trim()
             this.tags = document.select(".genres a, .tags a, a[href*='/genre/']").mapNotNull {
                 it.text().trim().takeIf { text -> text.isNotEmpty() }
             }

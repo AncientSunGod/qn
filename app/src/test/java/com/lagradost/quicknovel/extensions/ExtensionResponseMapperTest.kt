@@ -225,4 +225,19 @@ class ExtensionResponseMapperTest {
         assertEquals("Chapter 1", novel.data.single().name)
     }
 
+    @Test
+    fun novelDetailsRecoverSlugTitleWhenTitleIsMissingButChaptersExist() {
+        val novel = ExtensionResponseMapper.parseNovel(
+            json = """{
+              "url":"/novel/shadow-slave-novel",
+              "chapters":[{"name":"Chapter 1","path":"/novel/shadow-slave-novel/chapter-1"}]
+            }""",
+            apiName = "Test provider",
+            baseUrl = "https://reader.example/",
+            requestedUrl = "https://reader.example/novel/shadow-slave-novel",
+        )
+        assertEquals("Shadow Slave Novel", novel.name)
+        assertEquals(1, novel.data.size)
+    }
+
 }

@@ -22,6 +22,7 @@ object BrightNovelProvider : MainAPI() {
     override val iconId = R.drawable.icon_brightnovel
     override val iconBackgroundId = R.color.black
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
     override val rateLimitTime = 1000L
     override val hasReviews = true
 

@@ -27,7 +27,11 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeoutException
 
 @Immutable
 data class HomeViewModelState(
@@ -118,6 +122,9 @@ class HomeViewModel2 : ViewModel(),
         when (action) {
             HomeAction.RefreshApis -> {
                 val allApis = Apis.apis.toImmutableList()
+                val existingNames = state.value.allApis.map { it.name }
+                val newNames = allApis.map { it.name }
+                if (existingNames == newNames) return
                 val mainPageApis = allApis.filter { api -> api.hasMainPage }.toImmutableList()
                 updateState {
                     copy(
@@ -182,8 +189,11 @@ class HomeViewModel2 : ViewModel(),
                 }
             }
 
-            HomeAction.CloseQuery -> updateState {
-                copy(isQueryOpen = false)
+            HomeAction.CloseQuery -> {
+                activeSearchJob?.cancel()
+                updateState {
+                    copy(isQueryOpen = false, isLoading = false)
+                }
             }
 
             is HomeAction.ResultAction -> {
@@ -209,12 +219,18 @@ class HomeViewModel2 : ViewModel(),
     }
 
     val searchQuery = SingleActiveQuery(Dispatchers.IO)
+    private var activeSearchJob: Job? = null
 
-    private fun search(query: String) = viewModelScope.launch {
-        searchQuery.launch {
-            val state = state.value
-            val searchApis = filterApis(state.allApis, state.filterNames, state.filterLanguages)
-            searchQuery(query, searchApis)
+    private fun search(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        activeSearchJob?.cancel()
+        activeSearchJob = viewModelScope.launch {
+            searchQuery.launch {
+                val state = state.value
+                val searchApis = filterApis(state.allApis, state.filterNames, state.filterLanguages)
+                searchQuery(trimmed, searchApis)
+            }
         }
     }
 
@@ -226,27 +242,38 @@ class HomeViewModel2 : ViewModel(),
                 searchRows = persistentListOf()
             )
         }
-        apis.cmap { api ->
-            APIRepository(api).searchResult(query).onSuccess { value ->
-                val row = SearchRow(name = api.name, items = value.toImmutableList())
-                updateState {
-                    if (value.isEmpty()) {
+        try {
+            apis.cmap { api ->
+                val result = try {
+                    withTimeout(18_000L) {
+                        APIRepository(api).searchResult(query)
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    Result.failure(TimeoutException("${api.name} timed out"))
+                }
+                result.onSuccess { value ->
+                    val uniqueItems = value.distinctBy { it.url }.toImmutableList()
+                    val row = SearchRow(name = api.name, items = uniqueItems)
+                    updateState {
+                        if (uniqueItems.isEmpty()) {
+                            copy(searchRows = searchRows.adding(row))
+                        } else {
+                            val hasResults = searchRows.count { it.items.isNotEmpty() }
+                            copy(searchRows = searchRows.addingAt(hasResults, row))
+                        }
+                    }
+                }.onFailure { error ->
+                    if (error is CancellationException) return@onFailure
+                    val row = SearchRow(name = api.name, error = error)
+                    updateState {
                         copy(searchRows = searchRows.adding(row))
-                    } else {
-                        val hasResults = searchRows.count { it.items.isNotEmpty() }
-                        copy(searchRows = searchRows.addingAt(hasResults, row))
                     }
                 }
-            }.onFailure { error ->
-                if (error is CancellationException) return@onFailure
-                val row = SearchRow(name = api.name, error = error)
-                updateState {
-                    copy(searchRows = searchRows.adding(row))
-                }
             }
-        }
-        updateState {
-            copy(isLoading = false)
+        } finally {
+            updateState {
+                copy(isLoading = false)
+            }
         }
     }
 }

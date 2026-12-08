@@ -142,6 +142,129 @@ class ReaderProgressTest {
             ),
         )
     }
+
+    @Test
+    fun bottomOverlayInsetReservesProgressBarAndTopSafetyGap() {
+        // Overlay (maxOf(110, 75+24)=110) + progress track padding (33) + top safety gap (18) = 161
+        assertEquals(
+            161,
+            calculateReaderBottomOverlayHeight(
+                isOverlayVisible = true,
+                measuredOverlayHeight = 110,
+                minOverlayHeight = 75,
+                bottomInset = 24,
+                isProgressBarVisible = true,
+                progressExtraPaddingPx = 33,
+                progressOnlyHeightPx = 42,
+                topSafetyGapPx = 18,
+            ),
+        )
+
+        // When progress bar is shown without clock/battery overlay, reserves progress bar + bottom inset + gap
+        assertEquals(
+            84,
+            calculateReaderBottomOverlayHeight(
+                isOverlayVisible = false,
+                measuredOverlayHeight = 0,
+                minOverlayHeight = 75,
+                bottomInset = 24,
+                isProgressBarVisible = true,
+                progressExtraPaddingPx = 33,
+                progressOnlyHeightPx = 42,
+                topSafetyGapPx = 18,
+            ),
+        )
+
+        // When both overlay and progress bar are hidden, reserves only bottom system inset without extra gap
+        assertEquals(
+            24,
+            calculateReaderBottomOverlayHeight(
+                isOverlayVisible = false,
+                measuredOverlayHeight = 0,
+                minOverlayHeight = 75,
+                bottomInset = 24,
+                isProgressBarVisible = false,
+                progressExtraPaddingPx = 6,
+                progressOnlyHeightPx = 42,
+                topSafetyGapPx = 18,
+            ),
+        )
+    }
+
+    @Test
+    fun wholeBookReadingProgressInterpolatesAcrossBookAndPreservesNullTransitions() {
+        assertEquals(null, calculateWholeBookReadingProgress(0, 10, null))
+        assertEquals(0f, calculateWholeBookReadingProgress(-1, 10, 0.5f)!!, 0.0001f)
+        assertEquals(0.25f, calculateWholeBookReadingProgress(0, 4, 1.0f)!!, 0.0001f)
+        assertEquals(0.375f, calculateWholeBookReadingProgress(1, 4, 0.5f)!!, 0.0001f)
+        assertEquals(1.0f, calculateWholeBookReadingProgress(3, 4, 1.0f)!!, 0.0001f)
+        assertEquals(0.6f, calculateWholeBookReadingProgress(0, 0, 0.6f)!!, 0.0001f)
+    }
+
+    @Test
+    fun progressTrackBottomMarginClearsOverlayAndNavInsets() {
+        // Overlay visible: clears maxOf(measured=110, min=75+bottomInset=24) + gap=10 -> 120
+        assertEquals(
+            120,
+            calculateProgressTrackBottomMargin(
+                isOverlayVisible = true,
+                measuredOverlayHeight = 110,
+                minOverlayHeight = 75,
+                bottomInset = 24,
+                progressGapPx = 10,
+            ),
+        )
+        // Overlay hidden: clears bottomInset=24 + gap=10 -> 34
+        assertEquals(
+            34,
+            calculateProgressTrackBottomMargin(
+                isOverlayVisible = false,
+                measuredOverlayHeight = 110,
+                minOverlayHeight = 75,
+                bottomInset = 24,
+                progressGapPx = 10,
+            ),
+        )
+    }
+
+    @Test
+    fun perChapterProgressResetsImmediatelyAtChapterBoundary() {
+        val items = listOf(0, 0, 0, 0, 1, 1, 1, 1)
+        val fallbackChapter = 0
+
+        // Still inside chapter 0 -> reaches 1f at end of chapter 0
+        val ch0Index = resolveActiveProgressChapterIndex(items, firstVisiblePosition = 1, fallbackChapterIndex = fallbackChapter)
+        assertEquals(0, ch0Index)
+        assertEquals(
+            1f,
+            calculateNeoQnChapterProgress(
+                itemIndices = items,
+                currentChapterIndex = ch0Index,
+                firstVisiblePosition = 1,
+                lastVisiblePosition = 3,
+                canScrollDown = true,
+                firstVisibleScrolledFraction = 0f,
+            )!!,
+            0.001f,
+        )
+
+        // First visible row enters chapter 1 (even before scroll-idle updates fallbackChapter) -> resets cleanly to 0f
+        val ch1Index = resolveActiveProgressChapterIndex(items, firstVisiblePosition = 4, fallbackChapterIndex = fallbackChapter)
+        assertEquals(1, ch1Index)
+        assertEquals(
+            0f,
+            calculateNeoQnChapterProgress(
+                itemIndices = items,
+                currentChapterIndex = ch1Index,
+                firstVisiblePosition = 4,
+                lastVisiblePosition = 6,
+                canScrollDown = true,
+                firstVisibleScrolledFraction = 0f,
+            )!!,
+            0.001f,
+        )
+
+        // Out-of-bounds first visible position falls back safely
+        assertEquals(fallbackChapter, resolveActiveProgressChapterIndex(items, firstVisiblePosition = -1, fallbackChapterIndex = fallbackChapter))
+    }
 }
-
-

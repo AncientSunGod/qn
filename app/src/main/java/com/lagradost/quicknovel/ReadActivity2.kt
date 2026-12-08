@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ import android.widget.FrameLayout
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -91,6 +93,7 @@ import com.lagradost.quicknovel.ReadActivityViewModel.MLSettings.Companion.AUTO_
 import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.UIHelper.fixSystemBarsPadding
 import kotlin.collections.map
+import com.lagradost.quicknovel.util.translation.models.TranslationEngineMode
 import com.lagradost.quicknovel.util.translation.models.TranslatorAgents
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -107,7 +110,29 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
     }
 
+    private var isSystemUiVisible: Boolean = false
+    private var bottomNavAnimator: ObjectAnimator? = null
+    private var progressBarAnimator: ObjectAnimator? = null
+    private var toolbarAnimator: ObjectAnimator? = null
+    private var pendingBottomNavShowRunnable: Runnable? = null
+
+    private fun cancelSystemUiTransitions() {
+        pendingBottomNavShowRunnable?.let { runnable ->
+            binding.readerBottomViewHolder.removeCallbacks(runnable)
+        }
+        pendingBottomNavShowRunnable = null
+        bottomNavAnimator?.cancel()
+        bottomNavAnimator = null
+        progressBarAnimator?.cancel()
+        progressBarAnimator = null
+        toolbarAnimator?.cancel()
+        toolbarAnimator = null
+    }
+
     private fun hideSystemUI() {
+        isSystemUiVisible = false
+        cancelSystemUiTransitions()
+
         WindowInsetsControllerCompat(window, binding.readerContainer).let { controller ->
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior =
@@ -118,21 +143,25 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
 
-        fun lowerBottomNav(v: View) {
-            v.translationY = 0f
-            val params = v.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-            val margin = params?.bottomMargin?.toFloat() ?: 0f
-            ObjectAnimator.ofFloat(v, "translationY", v.height.toFloat() + margin).apply {
-                duration = 200
-                start()
-            }.doOnEnd {
-                v.isVisible = false
+        val bottomView = binding.readerBottomViewHolder
+        val bottomParams = bottomView.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val bottomMargin = bottomParams?.bottomMargin?.toFloat() ?: 0f
+        bottomView.translationY = 0f
+        bottomNavAnimator = ObjectAnimator.ofFloat(
+            bottomView,
+            "translationY",
+            bottomView.height.toFloat() + bottomMargin
+        ).apply {
+            duration = 200
+            doOnEnd {
+                if (!isSystemUiVisible) {
+                    bottomView.isVisible = false
+                }
             }
+            start()
         }
 
-        lowerBottomNav(binding.readerBottomViewHolder)
-
-        ObjectAnimator.ofFloat(binding.readerProgressContainer, "translationY", 0f).apply {
+        progressBarAnimator = ObjectAnimator.ofFloat(binding.readerProgressContainer, "translationY", 0f).apply {
             duration = 250
             start()
         }
@@ -140,19 +169,25 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         val topParams = binding.readToolbarHolder.layoutParams as? android.view.ViewGroup.MarginLayoutParams
         val topMargin = topParams?.topMargin?.toFloat() ?: (12 * resources.displayMetrics.density)
         binding.readToolbarHolder.translationY = 0f
-        ObjectAnimator.ofFloat(
+        toolbarAnimator = ObjectAnimator.ofFloat(
             binding.readToolbarHolder,
             "translationY",
             -(binding.readToolbarHolder.height.toFloat() + topMargin)
         ).apply {
             duration = 200
+            doOnEnd {
+                if (!isSystemUiVisible) {
+                    binding.readToolbarHolder.isVisible = false
+                }
+            }
             start()
-        }.doOnEnd {
-            binding.readToolbarHolder.isVisible = false
         }
     }
 
     private fun showSystemUI() {
+        isSystemUiVisible = true
+        cancelSystemUiTransitions()
+
         WindowInsetsControllerCompat(
             window,
             binding.readerContainer
@@ -160,34 +195,39 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
         binding.readToolbarHolder.isVisible = true
 
-        fun higherBottomNavView(v: View) {
-            v.isVisible = true
-            v.post {
-                val params = v.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-                val margin = params?.bottomMargin?.toFloat() ?: 0f
-                v.translationY = v.height.toFloat() + margin
-                ObjectAnimator.ofFloat(v, "translationY", 0f).apply {
-                    duration = 250
-                    start()
-                }
-                val progressParams = binding.readerProgressContainer.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-                val progressBottomMargin = progressParams?.bottomMargin?.toFloat() ?: 0f
-                val targetProgressY = -((v.height.toFloat() + margin - progressBottomMargin) + 8.toPx)
-                    .coerceAtLeast(0f)
-                ObjectAnimator.ofFloat(binding.readerProgressContainer, "translationY", targetProgressY).apply {
-                    duration = 250
-                    start()
-                }
+        val bottomView = binding.readerBottomViewHolder
+        bottomView.isVisible = true
+        val runnable = Runnable {
+            if (!isSystemUiVisible || !bottomView.isAttachedToWindow) return@Runnable
+            pendingBottomNavShowRunnable = null
+            val params = bottomView.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            val margin = params?.bottomMargin?.toFloat() ?: 0f
+            bottomView.translationY = bottomView.height.toFloat() + margin
+            bottomNavAnimator = ObjectAnimator.ofFloat(bottomView, "translationY", 0f).apply {
+                duration = 250
+                start()
+            }
+            val progressParams = binding.readerProgressContainer.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+            val progressBottomMargin = progressParams?.bottomMargin?.toFloat() ?: 0f
+            val targetProgressY = -((bottomView.height.toFloat() + margin - progressBottomMargin) + 10.toPx)
+                .coerceAtLeast(0f)
+            progressBarAnimator = ObjectAnimator.ofFloat(
+                binding.readerProgressContainer,
+                "translationY",
+                targetProgressY
+            ).apply {
+                duration = 250
+                start()
             }
         }
-
-        higherBottomNavView(binding.readerBottomViewHolder)
+        pendingBottomNavShowRunnable = runnable
+        bottomView.post(runnable)
 
         val topParams = binding.readToolbarHolder.layoutParams as? android.view.ViewGroup.MarginLayoutParams
         val topMargin = topParams?.topMargin?.toFloat() ?: (12 * resources.displayMetrics.density)
         binding.readToolbarHolder.translationY = -(binding.readToolbarHolder.height.toFloat() + topMargin)
 
-        ObjectAnimator.ofFloat(binding.readToolbarHolder, "translationY", 0f).apply {
+        toolbarAnimator = ObjectAnimator.ofFloat(binding.readToolbarHolder, "translationY", 0f).apply {
             duration = 250
             start()
         }
@@ -241,6 +281,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         when (dialog) {
             0 -> setBackgroundColor(color)
             1 -> setTextColor(color)
+            2 -> viewModel.progressColor = color
         }
     }
 
@@ -253,6 +294,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     }
 
     override fun onDialogDismissed(dialog: Int) {
+        if (dialog == 2 && ::textAdapter.isInitialized) {
+            updateOtherTextConfig(textAdapter.config)
+        }
         updateImages()
     }
 
@@ -300,11 +344,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            kill()
-            return true
+        if ((keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && keyCode != KeyEvent.KEYCODE_VOLUME_UP)) {
+            return super.onKeyDown(keyCode, event)
         }
-        if ((keyCode != KeyEvent.KEYCODE_VOLUME_DOWN && keyCode != KeyEvent.KEYCODE_VOLUME_UP)) return false
 
         // if we have the bottom bar up then we ignore the override functionality
         if (viewModel.bottomVisibility.isInitialized && viewModel.bottomVisibility.value == true) return false
@@ -348,7 +390,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
         }
 
-        return false
+        return super.onKeyDown(keyCode, event)
     }
 
     private fun kill() {
@@ -402,27 +444,47 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     private var isProgressVisibleInOverlay: Boolean = false
     private var autoScrollJob: Job? = null
     private var isUserTouchingReader: Boolean = false
+    private var lastUserManualScrollMs: Long = 0L
     private var sessionStartMs: Long = 0L
 
-    private fun syncProgressBarBounds() {
-        val baseLeft = maxOf(20.toPx, lastOverlayLeftInset)
+    private fun syncOverlayPadding() {
+        val baseHorizontal = maxOf(20.toPx, lastOverlayLeftInset)
         val baseRight = maxOf(20.toPx, lastOverlayRightInset)
-        val clockWidth = if (binding.readTimeClock.isVisible) binding.readTimeClock.width else 0
-        val batteryWidth = if (binding.readBattery.isVisible) binding.readBattery.width else 0
-        val targetLeftMargin = if (clockWidth > 0) baseLeft + clockWidth + 12.toPx else baseLeft
-        val targetRightMargin = if (batteryWidth > 0) baseRight + batteryWidth + 12.toPx else baseRight
-        val rowHeight = if (binding.readOverlay.isVisible) {
-            maxOf(binding.readOverlay.height - lastOverlayBottomInset, 25.toPx)
-        } else {
-            20.toPx
+        val extraTop = 2.toPx
+        val targetBottom = lastOverlayBottomInset + 2.toPx
+        if (binding.readOverlay.paddingLeft != baseHorizontal ||
+            binding.readOverlay.paddingTop != extraTop ||
+            binding.readOverlay.paddingRight != baseRight ||
+            binding.readOverlay.paddingBottom != targetBottom
+        ) {
+            binding.readOverlay.setPadding(
+                baseHorizontal,
+                extraTop,
+                baseRight,
+                targetBottom,
+            )
         }
-        val targetBottomMargin = lastOverlayBottomInset + ((rowHeight - 4.toPx) / 2).coerceAtLeast(0)
+    }
+
+    private fun syncProgressBarBounds() {
+        val targetLeftMargin = maxOf(20.toPx, lastOverlayLeftInset)
+        val targetRightMargin = maxOf(20.toPx, lastOverlayRightInset)
+        val targetHeight = viewModel.progressHeightDp.coerceIn(2, 8).toPx
+        val targetBottomMargin = calculateProgressTrackBottomMargin(
+            isOverlayVisible = binding.readOverlay.isVisible,
+            measuredOverlayHeight = binding.readOverlay.height,
+            minOverlayHeight = 25.toPx,
+            bottomInset = lastOverlayBottomInset,
+            progressGapPx = 6.toPx,
+        )
 
         val lp = binding.readerProgressContainer.layoutParams as? FrameLayout.LayoutParams ?: return
-        if (lp.leftMargin != targetLeftMargin ||
+        if (lp.height != targetHeight ||
+            lp.leftMargin != targetLeftMargin ||
             lp.rightMargin != targetRightMargin ||
             lp.bottomMargin != targetBottomMargin
         ) {
+            lp.height = targetHeight
             lp.leftMargin = targetLeftMargin
             lp.rightMargin = targetRightMargin
             lp.bottomMargin = targetBottomMargin
@@ -431,19 +493,24 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     }
 
     private fun syncBottomReaderInset() {
-        val overlayHeight = if (binding.readOverlay.isVisible) {
-            maxOf(binding.readOverlay.height, 25.toPx + lastOverlayBottomInset)
-        } else if (binding.readerProgressContainer.isVisible) {
-            20.toPx + lastOverlayBottomInset
-        } else {
-            lastOverlayBottomInset
-        }
+        syncOverlayPadding()
+        syncProgressBarBounds()
+        val progressHeightPx = viewModel.progressHeightDp.coerceIn(2, 8).toPx
+        val overlayHeight = calculateReaderBottomOverlayHeight(
+            isOverlayVisible = binding.readOverlay.isVisible,
+            measuredOverlayHeight = binding.readOverlay.height,
+            minOverlayHeight = 25.toPx,
+            bottomInset = lastOverlayBottomInset,
+            isProgressBarVisible = binding.readerProgressContainer.isVisible,
+            progressExtraPaddingPx = if (binding.readerProgressContainer.isVisible) progressHeightPx + 12.toPx else 2.toPx,
+            progressOnlyHeightPx = progressHeightPx + 12.toPx,
+            topSafetyGapPx = 10.toPx,
+        )
         val params = binding.readBottomItem.layoutParams
         if (params != null && params.height != overlayHeight) {
             params.height = overlayHeight
             binding.readBottomItem.layoutParams = params
         }
-        syncProgressBarBounds()
     }
 
     private fun updateBottomOverlayVisibility() {
@@ -454,6 +521,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         binding.readOverflowProgress.isVisible = false
         binding.readOverlay.isVisible = canShowInReader && showTimeOrBattery
         binding.readerProgressContainer.isVisible = showProgress
+        if (!isSystemUiVisible && progressBarAnimator?.isRunning != true && binding.readerProgressContainer.translationY != 0f) {
+            binding.readerProgressContainer.translationY = 0f
+        }
         syncBottomReaderInset()
     }
 
@@ -566,14 +636,29 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             0f
         }
 
-        val progress = calculateNeoQnChapterProgress(
-            itemIndices = items.map { it.index },
-            currentChapterIndex = viewModel.currentIndex,
+        val itemIndices = items.map { it.index }
+        val activeChapterIndex = resolveActiveProgressChapterIndex(
+            itemIndices = itemIndices,
+            firstVisiblePosition = firstVisible,
+            fallbackChapterIndex = viewModel.currentIndex,
+        )
+        val withinChapterProgress = calculateNeoQnChapterProgress(
+            itemIndices = itemIndices,
+            currentChapterIndex = activeChapterIndex,
             firstVisiblePosition = firstVisible,
             lastVisiblePosition = lastVisible,
             canScrollDown = binding.realText.canScrollVertically(1),
             firstVisibleScrolledFraction = firstVisibleFraction,
         )
+        val progress = if (viewModel.progressWholeBook) {
+            calculateWholeBookReadingProgress(
+                currentChapterIndex = activeChapterIndex,
+                chapterCount = viewModel.getTotalChapterCount(),
+                withinChapterProgress = withinChapterProgress,
+            )
+        } else {
+            withinChapterProgress
+        }
         if (progress != null) {
             fill.scaleX = progress
             binding.readOverflowProgress.progress = (progress * 1000f).roundToInt()
@@ -642,26 +727,22 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     var currentScroll: Int = 0
 
     private fun updateTTSLine(line: TTSHelper.TTSLine?, depth: Int = 0) {
-        // update the visual component
-        /*println("LINE: ${line?.speakOutMsg} =>")
-        line?.speakOutMsg?.codePoints()?.forEachOrdered {
-            println(">>" + String(intArrayOf(it), 0, 1) + "|" + it.toString())
-        }*/
-
         textAdapter.updateTTSLine(line)
         val first = textLayoutManager.findFirstVisibleItemPosition()
         val last = textLayoutManager.findLastVisibleItemPosition()
-        textAdapter.notifyItemRangeChanged(first, last + 1 - first)
-        /*for (position in textLayoutManager.findFirstVisibleItemPosition()..textLayoutManager.findLastVisibleItemPosition()) {
-            val viewHolder = binding.realText.findViewHolderForAdapterPosition(position)
-            if (viewHolder !is TextAdapter.TextAdapterHolder) continue
-            viewHolder.updateTTSLine(line)
-        }*/
+        if (first != RecyclerView.NO_POSITION && last != RecyclerView.NO_POSITION && last >= first) {
+            textAdapter.notifyItemRangeChanged(first, last + 1 - first, TextAdapter.TTS_HIGHLIGHT_PAYLOAD)
+        }
 
-        // update the lock area
         if (line == null || !viewModel.ttsLock) {
             lockTop = null
             lockBottom = null
+            return
+        }
+
+        // Respect manual touch and recent user scrolling without fighting the reader's hand.
+        val userRecentlyScrolled = isUserTouchingReader || (System.currentTimeMillis() - lastUserManualScrollMs < 2500L)
+        if (userRecentlyScrolled) {
             return
         }
 
@@ -676,14 +757,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             lockTop = null
             lockBottom = null
 
-            // this should never happened as tts line must be valid
             val innerIndex = viewModel.innerCharToIndex(line.index, line.startChar) ?: return
-
-            // scroll to the top of that line, first search the adapter
             val adapterPosition =
                 cachedChapter.indexOfFirst { display -> display.index == line.index && display.innerIndex == innerIndex }
 
-            // if we tts out of bounds somehow? we scroll to that and refresh everything
             if (adapterPosition == -1) {
                 viewModel.scrollToDesired(
                     ScrollIndex(
@@ -696,31 +773,34 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
 
             if (depth < 3) {
-                textLayoutManager.scrollToPositionWithOffset(adapterPosition, 1)
+                textLayoutManager.scrollToPositionWithOffset(adapterPosition, 24.toPx)
                 textLayoutManager.postOnAnimation {
                     updateTTSLine(line, depth = depth + 1)
                 }
             }
-
             return
         }
 
-        val topScroll = top.top - getTopY()
-        lockTop = currentScroll + topScroll
-        val bottomScroll =
-            bottom.bottom - getBottomY()
-        lockBottom = currentScroll + bottomScroll
+        val viewportTop = getTopY()
+        val viewportBottom = getBottomY()
+        val comfortMargin = 20.toPx
+        val viewportHeight = (viewportBottom - viewportTop).coerceAtLeast(1)
+        val readingAnchorOffset = (viewportHeight * 0.24f).roundToInt().coerceIn(comfortMargin, 120.toPx)
 
-        // binding.tmpTtsStart.fixLine(top.top)
-        //binding.tmpTtsEnd.fixLine(bottom.bottom)
+        lockTop = null
+        lockBottom = null
 
-        // we have reached the end, scroll to the top
-        if (bottomScroll > 0) {
-            binding.realText.scrollBy(0, topScroll)
-        }
-        // we have scrolled up while being on top
-        else if (topScroll < 0) {
-            binding.realText.scrollBy(0, topScroll)
+        if (bottom.bottom > viewportBottom - comfortMargin) {
+            val delta = (top.top - (viewportTop + readingAnchorOffset))
+                .coerceAtLeast(bottom.bottom - (viewportBottom - comfortMargin))
+            if (delta > 0 && binding.realText.canScrollVertically(1)) {
+                binding.realText.smoothScrollBy(0, delta)
+            }
+        } else if (top.top < viewportTop + comfortMargin) {
+            val delta = top.top - (viewportTop + readingAnchorOffset)
+            if (delta < 0 && binding.realText.canScrollVertically(-1)) {
+                binding.realText.smoothScrollBy(0, delta)
+            }
         }
     }
 
@@ -736,18 +816,32 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         config.setArgs(binding.readTimeClock, CONFIG_FONT or CONFIG_COLOR or CONFIG_FONT_BOLD)
         config.setArgs(binding.readLoadingBar)
         val primary = ContextCompat.getColor(this, R.color.colorPrimary)
-        val indicatorColor = if (
-            androidx.core.graphics.ColorUtils.calculateContrast(primary, config.backgroundColor) >= 2.5
-        ) {
-            primary
-        } else {
-            androidx.core.graphics.ColorUtils.setAlphaComponent(config.textColor, 220)
+        val configuredColor = viewModel.progressColor
+        val indicatorColor = when {
+            configuredColor == 1 -> androidx.core.graphics.ColorUtils.setAlphaComponent(config.textColor, 220)
+            configuredColor != 0 -> configuredColor
+            androidx.core.graphics.ColorUtils.calculateContrast(primary, config.backgroundColor) >= 2.5 -> primary
+            else -> androidx.core.graphics.ColorUtils.setAlphaComponent(config.textColor, 220)
         }
         val trackColor = androidx.core.graphics.ColorUtils.setAlphaComponent(config.textColor, 60)
         binding.readOverflowProgress.progressTintList = ColorStateList.valueOf(indicatorColor)
         binding.readOverflowProgress.progressBackgroundTintList = ColorStateList.valueOf(trackColor)
-        binding.readerReadingProgressFill.backgroundTintList = ColorStateList.valueOf(indicatorColor)
-        binding.readerProgressContainer.setBackgroundColor(trackColor)
+        val pillRadius = if (viewModel.progressRounded) {
+            (viewModel.progressHeightDp.coerceIn(2, 8) / 2f).toPx
+        } else {
+            0f
+        }
+        binding.readerReadingProgressFill.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = pillRadius
+            setColor(indicatorColor)
+        }
+        binding.readerProgressContainer.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = pillRadius
+            setColor(trackColor)
+        }
+        binding.readerProgressContainer.clipToOutline = viewModel.progressRounded
     }
 
     private fun updatePadding() {
@@ -827,7 +921,104 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     override fun onResume() {
         sessionStartMs = System.currentTimeMillis()
         viewModel.resumedApp()
+        if (::binding.isInitialized) {
+            applyLiquidGlassChrome(viewModel.backgroundColor)
+        }
         super.onResume()
+    }
+
+    private fun applyLiquidGlassChrome(bgColor: Int = viewModel.backgroundColor) {
+        val uiPrefs = com.lagradost.cloudstream4.AppSettings(this).ui
+        val isLightBar = androidx.core.graphics.ColorUtils.calculateLuminance(bgColor) > 0.45
+        val opacityPercent = uiPrefs.glassOpacity.get().coerceIn(25, 95)
+        val alphaFraction = if (uiPrefs.performanceMode.get()) {
+            (opacityPercent / 100f).coerceIn(0.65f, 0.92f)
+        } else {
+            (opacityPercent / 100f * 0.68f).coerceIn(0.24f, 0.74f)
+        }
+        val baseSurface = if (uiPrefs.customSurfaceEnabled.get()) {
+            uiPrefs.customSurfaceColor.get()
+        } else if (isLightBar) {
+            androidx.core.graphics.ColorUtils.blendARGB(bgColor, 0xFFF4F6FA.toInt(), 0.55f)
+        } else {
+            androidx.core.graphics.ColorUtils.blendARGB(bgColor, 0xFF141824.toInt(), 0.48f)
+        }
+        val glassFill = androidx.core.graphics.ColorUtils.setAlphaComponent(
+            baseSurface,
+            (alphaFraction * 255f).roundToInt().coerceIn(48, 220),
+        )
+
+        val borderStyle = uiPrefs.cardBorderStyle.get()
+        val borderAlpha = (uiPrefs.glassBorderIntensity.get().coerceIn(0, 45) / 100f)
+        val accentTint = if (uiPrefs.customAccentEnabled.get()) {
+            uiPrefs.customAccentColor.get()
+        } else {
+            colorFromAttribute(R.attr.colorPrimary)
+        }
+        val baseStrokeColor = if (
+            uiPrefs.glassAccentGlow.get() ||
+            borderStyle == "glow" ||
+            borderStyle == "neon" ||
+            borderStyle == "gradient"
+        ) {
+            androidx.core.graphics.ColorUtils.setAlphaComponent(
+                accentTint,
+                (maxOf(borderAlpha, 0.28f) * 255f).roundToInt().coerceIn(32, 220),
+            )
+        } else {
+            val neutralBorder = if (isLightBar) 0xFF0F172A.toInt() else Color.WHITE
+            androidx.core.graphics.ColorUtils.setAlphaComponent(
+                neutralBorder,
+                (maxOf(borderAlpha, 0.16f) * 255f).roundToInt().coerceIn(24, 160),
+            )
+        }
+        val strokeWidthPx = if (borderStyle == "none") 0 else 1.toPx
+        val cornerRadiusPx = uiPrefs.glassCornerRadius.get().coerceIn(8, 28).toPx.toFloat()
+
+        fun createGlassDrawable() = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerRadiusPx
+            setColor(glassFill)
+            if (strokeWidthPx > 0) {
+                setStroke(strokeWidthPx, baseStrokeColor)
+            }
+        }
+
+        binding.readToolbarHolder.apply {
+            background = createGlassDrawable()
+            elevation = 0f
+            clipToOutline = true
+        }
+        binding.readToolbar.setBackgroundColor(Color.TRANSPARENT)
+
+        binding.readerBottomViewHolder.apply {
+            background = createGlassDrawable()
+            elevation = 0f
+            clipToOutline = true
+        }
+
+        val foregroundTint = if (isLightBar) 0xFF111827.toInt() else Color.WHITE
+        val subtitleTint = if (isLightBar) 0xFF475569.toInt() else 0xB3FFFFFF.toInt()
+        binding.readToolbar.apply {
+            setTitleTextColor(foregroundTint)
+            setSubtitleTextColor(subtitleTint)
+            setNavigationIconTint(foregroundTint)
+        }
+        binding.readTranslateToggle.imageTintList = ColorStateList.valueOf(foregroundTint)
+        binding.ttsStopTime.setTextColor(foregroundTint)
+        val tintList = ColorStateList.valueOf(foregroundTint)
+        listOf(
+            binding.readActionRotate,
+            binding.readActionTts,
+            binding.readActionChapters,
+            binding.readActionSettings,
+            binding.ttsActionBack,
+            binding.ttsActionStop,
+            binding.ttsActionPausePlay,
+            binding.ttsActionForward,
+        ).forEach { button ->
+            button.imageTintList = tintList
+        }
     }
 
     override fun onPause() {
@@ -1019,7 +1210,10 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     override fun onDestroy() {
         viewModel.stopTTS()
         if (isFinishing) {
-            QuickStreamSessionStore.release(intent?.getStringExtra(QUICK_STREAM_SESSION_EXTRA))
+            QuickStreamSessionStore.release(
+                intent?.getStringExtra(QUICK_STREAM_SESSION_EXTRA),
+                applicationContext
+            )
         }
         this.unregisterReceiver(mBatInfoReceiver)
         super.onDestroy()
@@ -1039,6 +1233,14 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ReadMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    kill()
+                }
+            },
+        )
 
         val baseOverlayHorizontalPadding = 20.toPx
         ViewCompat.setOnApplyWindowInsetsListener(binding.readerContainer) { _, insets ->
@@ -1058,16 +1260,16 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             lastOverlayBottomInset = bottomAndSideInsets.bottom
             lastOverlayLeftInset = bottomAndSideInsets.left
             lastOverlayRightInset = bottomAndSideInsets.right
-            binding.readOverlay.setPadding(
-                maxOf(baseOverlayHorizontalPadding, lastOverlayLeftInset),
-                0,
-                maxOf(baseOverlayHorizontalPadding, lastOverlayRightInset),
-                lastOverlayBottomInset,
-            )
             syncBottomReaderInset()
             insets
         }
+        binding.readToolbarHolder.clipToOutline = true
+        binding.readerBottomViewHolder.clipToOutline = true
+        applyLiquidGlassChrome(viewModel.backgroundColor)
         binding.readOverlay.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            syncBottomReaderInset()
+        }
+        binding.readerProgressContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             syncBottomReaderInset()
         }
 
@@ -1076,10 +1278,18 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val params = v.layoutParams as android.view.ViewGroup.MarginLayoutParams
-            params.topMargin = barInsets.top + 12.toPx
-            params.leftMargin = 16.toPx + barInsets.left
-            params.rightMargin = 16.toPx + barInsets.right
-            v.layoutParams = params
+            val targetTop = barInsets.top + 12.toPx
+            val targetLeft = 16.toPx + barInsets.left
+            val targetRight = 16.toPx + barInsets.right
+            if (params.topMargin != targetTop ||
+                params.leftMargin != targetLeft ||
+                params.rightMargin != targetRight
+            ) {
+                params.topMargin = targetTop
+                params.leftMargin = targetLeft
+                params.rightMargin = targetRight
+                v.layoutParams = params
+            }
             insets
         }
 
@@ -1088,10 +1298,18 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             val params = v.layoutParams as android.view.ViewGroup.MarginLayoutParams
-            params.bottomMargin = 24.toPx + barInsets.bottom
-            params.leftMargin = 24.toPx + barInsets.left
-            params.rightMargin = 24.toPx + barInsets.right
-            v.layoutParams = params
+            val targetBottom = 24.toPx + barInsets.bottom
+            val targetLeft = 24.toPx + barInsets.left
+            val targetRight = 24.toPx + barInsets.right
+            if (params.bottomMargin != targetBottom ||
+                params.leftMargin != targetLeft ||
+                params.rightMargin != targetRight
+            ) {
+                params.bottomMargin = targetBottom
+                params.leftMargin = targetLeft
+                params.rightMargin = targetRight
+                v.layoutParams = params
+            }
             insets
         }
 
@@ -1169,6 +1387,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         observe(viewModel.backgroundColorLive) { color ->
             binding.root.setBackgroundColor(color)
             binding.readOverlay.setBackgroundColor(color)
+            applyLiquidGlassChrome(color)
             if (textAdapter.changeBackgroundColor(color)) {
                 updateTextAdapterConfig()
             }
@@ -1204,6 +1423,29 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
         observe(viewModel.showReaderProgressLive) {
             updateBottomOverlayVisibility()
+        }
+
+        observe(viewModel.progressWholeBookLive) {
+            updateChapterReadingProgress()
+        }
+
+        observe(viewModel.progressHeightDpLive) {
+            syncBottomReaderInset()
+            if (::textAdapter.isInitialized) {
+                updateOtherTextConfig(textAdapter.config)
+            }
+        }
+
+        observe(viewModel.progressRoundedLive) {
+            if (::textAdapter.isInitialized) {
+                updateOtherTextConfig(textAdapter.config)
+            }
+        }
+
+        observe(viewModel.progressColorLive) {
+            if (::textAdapter.isInitialized) {
+                updateOtherTextConfig(textAdapter.config)
+            }
         }
 
         observe(viewModel.autoScrollEnabledLive) {
@@ -1487,6 +1729,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     }
                     MotionEvent.ACTION_MOVE -> {
                         isUserTouchingReader = true
+                        lastUserManualScrollMs = System.currentTimeMillis()
                         if (event.historySize <= 1) return@setOnTouchListener false
                         val start = event.getHistoricalY(0, event.historySize - 1)
                         val end = event.getY(0)
@@ -1527,49 +1770,13 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
 
             addOnScrollListener(object :
                 RecyclerView.OnScrollListener() {
-                var updateFromCode = false
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                    if (dy != 0 && !updateFromCode) {
-                        var rdy = dy
-
-                        lockTop?.let { lock ->
-                            if (currentScroll + rdy > lock) {
-                                rdy = lock - currentScroll
-                                fling(0, 0)
-                            }
-                        }
-
-                        lockBottom?.let { lock ->
-                            if (currentScroll + rdy < lock) {
-                                rdy = lock - currentScroll
-                                fling(0, 0)
-                            }
-                        }
-
-                        if (currentOverScroll < 0.0f && rdy < 0) {
-                            rdy = 0
-                        } else if (currentOverScroll > 0.0f && rdy > 0) {
-                            rdy = 0
-                        }
-                        /*println("currentOverScrollTranslation=$currentOverScrollTranslation rdy=$rdy")
-                        val dscroll = minOf(currentOverScrollTranslation.absoluteValue.toInt(), rdy.absoluteValue)
-                        if(currentOverScrollTranslation < 0 && rdy < 0) {
-                            currentOverScrollTranslation += dscroll
-                            rdy += dscroll
-                        }
-                        if(currentOverScrollTranslation > 0 && rdy > 0) {
-                            currentOverScrollTranslation -= dscroll
-                            rdy -= dscroll
-                        }*/
-
+                    if (dy != 0) {
                         currentScroll += dy
-                        val delta = rdy - dy
-                        if (delta != 0 && canScrollVertically(delta)) {
-                            //updateFromCode = true
-                            scrollBy(0, delta)
+                        if (isUserTouchingReader) {
+                            lastUserManualScrollMs = System.currentTimeMillis()
                         }
                     } else {
-                        updateFromCode = false
                         onScroll()
                     }
 
@@ -1578,16 +1785,15 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     updateChapterReadingProgress()
 
                     super.onScrolled(recyclerView, dx, dy)
-
-                    // binding.tmpTtsEnd.fixLine((getBottomY()- remainingBottom) + 7.toPx)
-                    // binding.tmpTtsStart.fixLine(remainingTop + 7.toPx)
-
                 }
 
                 //this is to reduce onScroll calls
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     super.onScrollStateChanged(recyclerView, newState)
-                    if(newState == RecyclerView.SCROLL_STATE_SETTLING || newState == RecyclerView.SCROLL_STATE_IDLE){
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        lastUserManualScrollMs = System.currentTimeMillis()
+                    }
+                    if (newState == RecyclerView.SCROLL_STATE_SETTLING || newState == RecyclerView.SCROLL_STATE_IDLE) {
                         onScroll()
                     }
                 }
@@ -1834,14 +2040,48 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
             }
 
+            fun refreshEngineModeUi() {
+                val isOnline = viewModel.currentAgent != TranslatorAgents.OFFLINE
+                val mode = viewModel.currentTranslationEngineMode
+                binding.readTranslationEngineLabel.visibility = if (isOnline) View.VISIBLE else View.GONE
+                binding.readTranslationEngineMode.visibility = if (isOnline) View.VISIBLE else View.GONE
+                binding.readTranslationEngineMode.text = when (mode) {
+                    TranslationEngineMode.ORIGINAL -> getString(R.string.translation_engine_original)
+                    TranslationEngineMode.IMPROVED -> getString(R.string.translation_engine_improved)
+                }
+            }
+
+            refreshEngineModeUi()
+
+            binding.readTranslationEngineMode.setOnClickListener { view ->
+                val context = view?.context ?: return@setOnClickListener
+                val modes = listOf(TranslationEngineMode.ORIGINAL, TranslationEngineMode.IMPROVED)
+                val labels = listOf(
+                    context.getString(R.string.translation_engine_original),
+                    context.getString(R.string.translation_engine_improved),
+                )
+                context.showDialog(
+                    labels,
+                    modes.indexOf(viewModel.currentTranslationEngineMode).coerceAtLeast(0),
+                    context.getString(R.string.translation_engine_mode),
+                    false,
+                    {}
+                ) { index ->
+                    val selected = modes.getOrNull(index) ?: TranslationEngineMode.ORIGINAL
+                    viewModel.currentTranslationEngineMode = selected
+                    refreshEngineModeUi()
+                }
+            }
+
             binding.readOnlineTranslationSwitch.isChecked = viewModel.currentAgent != TranslatorAgents.OFFLINE
             binding.readOnlineTranslationSwitch.setOnCheckedChangeListener { _, isChecked ->
                 viewModel.mlTranslationAgent = if (isChecked) TranslatorAgents.ONLINE.name
                 else TranslatorAgents.OFFLINE.name
+                refreshEngineModeUi()
 
                 //Do not allow automatic detection of the target language; the user should know that themselves (they should know the name of their own language).
                 //It could probably be automated, but I have no idea.
-                if (isChecked == false && viewModel.mlFromLanguage == AUTO_LANG) {
+                if (!isChecked && viewModel.mlFromLanguage == AUTO_LANG) {
                     viewModel.mlFromLanguage = "en"
                     binding.readMlFrom.text = ReadActivityViewModel.MLSettings.fromShortToDisplay("en")
                 }
@@ -1907,8 +2147,18 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             if (mlSettings.isInvalid()) {
                 binding.readMlTitle.setText(R.string.google_translate)
             } else {
+                val engineNote = if (mlSettings.agent == TranslatorAgents.ONLINE) {
+                    val modeLabel = if (viewModel.currentTranslationEngineMode == TranslationEngineMode.IMPROVED) {
+                        "Improved"
+                    } else {
+                        "Original"
+                    }
+                    " • $modeLabel"
+                } else {
+                    " • Offline"
+                }
                 binding.readMlTitle.text =
-                    "${binding.readMlTitle.context.getString(R.string.google_translate)} (${mlSettings.fromDisplay} -> ${mlSettings.toDisplay})"
+                    "${binding.readMlTitle.context.getString(R.string.google_translate)} (${mlSettings.fromDisplay} -> ${mlSettings.toDisplay}$engineNote)"
             }
 
             binding.readLanguage.setOnClickListener { _ ->
@@ -2066,8 +2316,61 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 }
 
                 readSettingsShowProgress.isChecked = viewModel.showReaderProgress
+                readProgressOptionsContainer.isVisible = viewModel.showReaderProgress
                 readSettingsShowProgress.setOnCheckedChangeListener { _, isChecked ->
                     viewModel.showReaderProgress = isChecked
+                    readProgressOptionsContainer.isVisible = isChecked
+                }
+
+                readSettingsProgressWholeBook.isChecked = viewModel.progressWholeBook
+                readSettingsProgressWholeBook.setOnCheckedChangeListener { _, isChecked ->
+                    viewModel.progressWholeBook = isChecked
+                }
+
+                readSettingsProgressRounded.isChecked = viewModel.progressRounded
+                readSettingsProgressRounded.setOnCheckedChangeListener { _, isChecked ->
+                    viewModel.progressRounded = isChecked
+                }
+
+                readSettingsProgressHeight.apply {
+                    setValueRounded(viewModel.progressHeightDp.toFloat())
+                    addOnChangeListener { _, value, _ ->
+                        viewModel.progressHeightDp = value.roundToInt()
+                    }
+                }
+
+                readSettingsProgressColor.setOnClickListener { view ->
+                    val ctx = view?.context ?: return@setOnClickListener
+                    val choices = listOf(
+                        getString(R.string.theme_accent),
+                        getString(R.string.reader_text_color),
+                        getString(R.string.custom_color),
+                    )
+                    val selectedIndex = when (viewModel.progressColor) {
+                        0 -> 0
+                        1 -> 1
+                        else -> 2
+                    }
+                    ctx.showDialog(
+                        choices,
+                        selectedIndex,
+                        getString(R.string.progress_bar_color),
+                        false,
+                        {},
+                    ) { which ->
+                        when (which) {
+                            0 -> viewModel.progressColor = 0
+                            1 -> viewModel.progressColor = 1
+                            2 -> {
+                                val initial = viewModel.progressColor.takeIf { it != 0 && it != 1 }
+                                    ?: ContextCompat.getColor(ctx, R.color.colorPrimary)
+                                ColorPickerDialog.newBuilder()
+                                    .setDialogId(2)
+                                    .setColor(initial)
+                                    .show(readActivity ?: return@showDialog)
+                            }
+                        }
+                    }
                 }
 
                 readSettingsKeepScreenActive.isChecked = viewModel.screenAwake

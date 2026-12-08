@@ -210,6 +210,25 @@ open class FreewebnovelAPI : MainAPI() {
         "Latest Novels" to "latest-novel",
         "Most Popular" to "most-popular"
     )
+    protected fun checkFreeWebNovelChallenge(statusCode: Int, body: String, url: String) {
+        val resolvedHost = runCatching { java.net.URI(url).host }.getOrNull() ?: "freewebnovel.com"
+        if (statusCode == 403 || com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                statusCode = statusCode,
+                cfRay = null,
+                server = null,
+                cfMitigated = null,
+                location = null,
+                bodySample = body.take(8192),
+            )
+        ) {
+            throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                url = url,
+                host = resolvedHost,
+                message = "Verification required for $resolvedHost. Tap 'Open verification' to continue.",
+            )
+        }
+    }
+
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -219,7 +238,9 @@ open class FreewebnovelAPI : MainAPI() {
         val safeOrder = orderBy?.takeIf { it.isNotBlank() } ?: "latest-release"
         val url =
             if (tag.isNullOrBlank()) "$mainUrl/sort/$safeOrder/${if (mainCategory.isNullOrBlank()) "" else "$mainCategory/"}$page" else "$mainUrl/genre/$tag/${if (mainCategory.isNullOrBlank()) "" else "$mainCategory/"}$page"
-        val document = app.get(url).document
+        val response = app.get(url)
+        checkFreeWebNovelChallenge(response.code, response.text, response.url)
+        val document = response.document
         val headers = document.select("div.ul-list1.ul-list1-2.ss-custom > div.li-row")
         val returnValue = headers.mapNotNull { h ->
             val h3 = h.selectFirst("h3.tit > a") ?: return@mapNotNull null
@@ -237,7 +258,11 @@ open class FreewebnovelAPI : MainAPI() {
                         ?.lastOrNull()
                         ?.trim()
                         ?.substringBefore(" ")
-                ) ?: fixUrlNull(h.selectFirst("div.pic img")?.attr("src"))
+                ) ?: fixUrlNull(
+                    h.selectFirst("div.pic img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
                 latestChapter = h.select("div.item").getOrNull(2)?.selectFirst("> div > a")?.text()
             }
         }
@@ -256,10 +281,12 @@ open class FreewebnovelAPI : MainAPI() {
 
         while (page <= totalPages && page <= MAX_TOC_PAGES) {
             val requestUrl = buildFreeWebNovelAjaxChapterPageUrl(pageUrl, page)
-            val responseText = app.get(
+            val ajaxRes = app.get(
                 requestUrl,
                 headers = mapOf("X-Requested-With" to "XMLHttpRequest"),
-            ).text
+            )
+            checkFreeWebNovelChallenge(ajaxRes.code, ajaxRes.text, ajaxRes.url)
+            val responseText = ajaxRes.text
             val response = parseFreeWebNovelTocAjaxResponse(responseText)
             if (page == 1) totalPages = response.totalPages.coerceAtMost(MAX_TOC_PAGES)
 
@@ -276,7 +303,6 @@ open class FreewebnovelAPI : MainAPI() {
                 }
             }
             page++
-            if (page <= totalPages) kotlinx.coroutines.delay(150)
         }
 
         return chapters.values.toList()
@@ -299,17 +325,10 @@ open class FreewebnovelAPI : MainAPI() {
         }
 
         parseTocPage(doc)
-        val paginatedChapters = runCatching {
-            getPaginatedAjaxChapters(pageUrl, pageRoot)
-        }.getOrElse { error ->
-            if (com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error) != null) {
-                throw error
-            }
-            emptyList()
-        }
-        if (paginatedChapters.isNotEmpty()) return paginatedChapters
-
         val totalChapters = extractFreeWebNovelTotalChapters(doc)
+        if (chaptersByUrl.isNotEmpty() && (totalChapters == null || chaptersByUrl.size >= totalChapters)) {
+            return chaptersByUrl.values.toList()
+        }
 
         val articleImageUrls = listOfNotNull(
             doc.selectFirst("meta[name=image]")?.attr("content"),
@@ -326,7 +345,7 @@ open class FreewebnovelAPI : MainAPI() {
         if (!novelId.isNullOrBlank()) {
             val apiChapters = runCatching {
                 val endpoint = "$secondUrl/api/chapterlist.php"
-                val responseText = if (totalChapters != null && totalChapters > 0) {
+                val apiResponse = if (totalChapters != null && totalChapters > 0) {
                     val chapterCursor = kotlin.random.Random.nextInt(totalChapters)
                     app.post(
                         endpoint,
@@ -339,11 +358,13 @@ open class FreewebnovelAPI : MainAPI() {
                             "acode" to acode,
                             "cid" to chapterCursor.toString(),
                         ),
-                    ).text
+                    )
                 } else {
                     val encodedId = java.net.URLEncoder.encode(novelId, "UTF-8")
-                    app.get("$endpoint?aid=$encodedId").text
+                    app.get("$endpoint?aid=$encodedId")
                 }
+                checkFreeWebNovelChallenge(apiResponse.code, apiResponse.text, apiResponse.url)
+                val responseText = apiResponse.text
 
                 val fragment = parseFreeWebNovelTocAjaxResponse(responseText).html
                 parseFreeWebNovelTocLinks(
@@ -352,14 +373,26 @@ open class FreewebnovelAPI : MainAPI() {
                     includeOptions = true,
                 )
             }.getOrElse { error ->
+                if (error is kotlinx.coroutines.CancellationException) throw error
                 if (com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error) != null) {
                     throw error
                 }
                 emptyList()
             }
 
-            if (apiChapters.isNotEmpty()) return apiChapters
+            if (apiChapters.size >= chaptersByUrl.size && apiChapters.isNotEmpty()) return apiChapters
         }
+
+        val paginatedChapters = runCatching {
+            getPaginatedAjaxChapters(pageUrl, pageRoot)
+        }.getOrElse { error ->
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error) != null) {
+                throw error
+            }
+            emptyList()
+        }
+        if (paginatedChapters.size >= chaptersByUrl.size && paginatedChapters.isNotEmpty()) return paginatedChapters
         if (chaptersByUrl.isNotEmpty()) return chaptersByUrl.values.toList()
 
         val novelPath = java.net.URI(baseUrl).rawPath?.trimEnd('/').orEmpty()
@@ -387,30 +420,10 @@ open class FreewebnovelAPI : MainAPI() {
         val response = app.get(url)
         val rawBody = response.text
         val resolvedHost = runCatching { java.net.URI(response.url).host }.getOrNull() ?: "freewebnovel.com"
-        if (response.code == 403 || com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
-                statusCode = response.code,
-                cfRay = null,
-                server = null,
-                cfMitigated = null,
-                location = null,
-                bodySample = rawBody.take(8192),
-            )
-        ) {
-            throw com.lagradost.quicknovel.network.CloudflareChallengeException(
-                url = response.url,
-                host = resolvedHost,
-                message = "Verification required for $resolvedHost. Tap 'Open verification' to continue.",
-            )
-        }
+        checkFreeWebNovelChallenge(response.code, rawBody, response.url)
         val document = response.document
         val name = document.selectFirst("h1.tit, h1.title, h1")?.text()?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw com.lagradost.quicknovel.ErrorLoadingException("Novel title could not be parsed on $resolvedHost")
-        val genreText = document.selectFirst("span.glyphicon.glyphicon-th-list")
-            ?.nextElementSiblings()?.firstOrNull()?.text().orEmpty()
-        val restrictedGenres = setOf("adult", "ecchi", "smut", "mature", "explicit", "18+", "nsfw")
-        if (genreText.split(",").any { it.trim().lowercase() in restrictedGenres }) {
-            return null
-        }
         val chaptersDataphp = getChapterList(document, response.url)
         return newStreamResponse(url = response.url, name = name, data = chaptersDataphp) {
             author = document.selectFirst("a[href^=/author/]")?.text()
@@ -503,16 +516,13 @@ open class FreewebnovelAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url).document
+        val response = app.get(url)
+        checkFreeWebNovelChallenge(response.code, response.text, response.url)
+        val document = response.document
         document.selectFirst("div.txt>.notice-text")?.remove()
         document.select(".slot-frame").remove()
         document.select("div.reader-ad-skip").remove()
 
-        /*for (e in document.select("p")) {
-            if (e.text().contains("The source of this ") || e.selectFirst("a")?.hasAttr("href") == true) {
-                e.remove()
-            }
-        }*/
         return document.selectFirst("div.txt")?.html()
             ?.replace("New novel chapters are published on Freewebnovel.com.", "")
             ?.replace("The source of this content is Freewebnᴏvel.com.", "")
@@ -521,16 +531,21 @@ open class FreewebnovelAPI : MainAPI() {
                 ""
             )
     }
+
     override suspend fun search(query: String): List<SearchResponse> {
-        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-        val document = app.get(
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmedQuery, "UTF-8")
+        val response = app.get(
             "$mainUrl/search?keyword=$encoded",
             headers = mapOf(
                 "referer" to mainUrl,
                 "accept" to "*/*",
                 "user-agent" to USER_AGENT
             ),
-        ).document
+        )
+        checkFreeWebNovelChallenge(response.code, response.text, response.url)
+        val document = response.document
 
         return document.select("div.li-row").mapNotNull { h ->
             val h3 = h.selectFirst("h3.tit > a") ?: return@mapNotNull null
@@ -542,7 +557,18 @@ open class FreewebnovelAPI : MainAPI() {
                 name = title,
                 url = href
             ) {
-                posterUrl = fixUrlNull(h.selectFirst("div.pic img")?.attr("src"))
+                posterUrl = fixUrlNull(
+                    h.selectFirst("picture source")
+                        ?.attr("srcset")
+                        ?.split(",")
+                        ?.lastOrNull()
+                        ?.trim()
+                        ?.substringBefore(" ")
+                ) ?: fixUrlNull(
+                    h.selectFirst("div.pic img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
                 latestChapter = h.select("div.item").getOrNull(2)?.selectFirst("> div > a")?.text()
             }
         }

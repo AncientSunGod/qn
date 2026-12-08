@@ -7,6 +7,7 @@ import org.jsoup.Jsoup
 object RedditProvider : MainAPI() {
     override val mainUrl = "https://www.reddit.com"
     override val name = "Reddit"
+    override val iconId = com.lagradost.quicknovel.R.drawable.icon_reddit
 
     fun getName(url: String?): String? {
         return Regex("reddit\\.com/r/.*?/comments.*?/.*?/(.*)/").find(

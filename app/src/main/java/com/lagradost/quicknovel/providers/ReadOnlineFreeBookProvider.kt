@@ -13,6 +13,8 @@ import com.lagradost.quicknovel.util.DefaultImagesHeaders
 object ReadOnlineFreeBookProvider : MainAPI() {
     override val name = "ReadNovelFreeBook"
     override val mainUrl = "https://readonlinefreebook.com"
+    override val usesCloudFlareKiller = true
+    override val iconId = com.lagradost.quicknovel.R.drawable.icon_readonlinefreebook
 
     override suspend fun loadHtml(url: String): String? {
         val document = app.get(url).document
@@ -23,10 +25,11 @@ object ReadOnlineFreeBookProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8").replace("+", "%20")
         val document =
-                app.get("$mainUrl/index/search/q/${
-                    query.lowercase().replace(" ", "%20")
-                }").document
+                app.get("$mainUrl/index/search/q/$encoded").document
 
         return document.select("div.section-left div.capnhat div.section-bottom div div.item").mapNotNull { parent ->
             val title = parent.selectFirst("div.title")?.text()?.trim() ?: return@mapNotNull null

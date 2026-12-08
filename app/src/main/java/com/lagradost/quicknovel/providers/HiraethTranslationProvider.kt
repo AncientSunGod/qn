@@ -131,7 +131,7 @@ open class HiraethTranslationAPI : MainAPI() {
             val votes = document.selectFirst("div.summary-content.vote-details")
             if (votes != null) {
                 score = Score.from5(votes.select("span#averagerate").text())
-                peopleVoted = votes.select("span#countrate").text().toInt()
+                peopleVoted = votes.select("span#countrate").text().trim().toIntOrNull()
             }
             val statusHeader0 = document.selectFirst("div.summary-content")
             val statusHeader = document.selectFirst("div.summary-content")

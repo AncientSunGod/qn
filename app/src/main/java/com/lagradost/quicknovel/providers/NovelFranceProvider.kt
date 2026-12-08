@@ -24,6 +24,7 @@ open class NovelFranceAPI : MainAPI() {
     override val iconId = R.drawable.icon_novelfrance
     override val hasMainPage = true
     override val hasReviews = true
+    override val usesCloudFlareKiller = true
     override val rateLimitTime = 500L
     override val lang = "fr"
     private val pageSize = 24
@@ -162,9 +163,10 @@ open class NovelFranceAPI : MainAPI() {
 
     override suspend fun loadHtml(url: String): String? {
         val data = app.get(url).document.select("main > article")
-            .first { it.selectFirst("div.chapter-content") != null }
-        data?.select("nav, div.absolute")?.remove()
-        return data?.html()
+            .firstOrNull { it.selectFirst("div.chapter-content") != null }
+            ?: return null
+        data.select("nav, div.absolute").remove()
+        return data.html()
     }
 
     override suspend fun search(query: String): List<SearchResponse> {

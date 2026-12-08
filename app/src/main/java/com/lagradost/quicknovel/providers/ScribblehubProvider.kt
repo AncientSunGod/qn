@@ -46,7 +46,8 @@ object ScribblehubProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$mainUrl/series-finder/?sf=1&sh=$query"
+        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val url = "$mainUrl/series-finder/?sf=1&sh=$encoded"
         val document = app.get(url).document
         return document.select("div.search_main_box").mapNotNull { item ->
             val a = item.selectFirst("div.search_title > a") ?: return@mapNotNull null
@@ -106,7 +107,7 @@ object ScribblehubProvider : MainAPI() {
             synopsis = document.selectFirst("div.wi_fic_desc")?.text()
             val ratings = document.select("span#ratefic_user > span > span")
             tags = document.select("span.wi_fic_genre > span > a.fic_genre").map { it.text() }
-            score = Score.from5(ratings.first()?.text())
+            score = Score.from5(ratings.firstOrNull()?.text())
             peopleVoted =
                 ratings.getOrNull(1)?.selectFirst("> span")?.text()?.replace(" ratings", "")
                     ?.toIntOrNull()

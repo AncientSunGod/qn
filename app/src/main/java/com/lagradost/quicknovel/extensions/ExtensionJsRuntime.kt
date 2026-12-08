@@ -139,7 +139,9 @@ object ExtensionJsRuntime {
             else -> MAX_DEFAULT_INSTRUCTIONS
         }
         val factory = BudgetedContextFactory(instructionLimit, operation)
-        val output = factory.call { cx ->
+        val capturedCloudflareChallenge = java.util.concurrent.atomic.AtomicReference<CloudflareChallengeException?>(null)
+        val output = try {
+            factory.call { cx ->
             cx.optimizationLevel = -1
             cx.languageVersion = Context.VERSION_ES6
             cx.instructionObserverThreshold = OBSERVER_THRESHOLD
@@ -219,17 +221,26 @@ object ExtensionJsRuntime {
                         normalizeStaticAssetCacheKey(requestedUrl)
                     } else null
                     val response = normalizedCacheUrl?.let { staticAssetCache[it] } ?: (
-                        testRequestOverride?.invoke(
-                            requestedUrl, method, requestHeaders, requestBody
-                        ) ?: testFetchOverride?.invoke(requestedUrl) ?: ExtensionHttpClient.requestText(
-                            rawUrl = requestedUrl,
-                            method = method,
-                            body = requestBody,
-                            headers = requestHeaders,
-                            allowedHosts = approvedHosts,
-                            responseEncoding = responseEncoding,
-                            bodyBytes = requestBodyBytes,
-                        ).getOrThrow()
+                        try {
+                            testRequestOverride?.invoke(
+                                requestedUrl, method, requestHeaders, requestBody
+                            ) ?: testFetchOverride?.invoke(requestedUrl) ?: ExtensionHttpClient.requestText(
+                                rawUrl = requestedUrl,
+                                method = method,
+                                body = requestBody,
+                                headers = requestHeaders,
+                                allowedHosts = approvedHosts,
+                                responseEncoding = responseEncoding,
+                                bodyBytes = requestBodyBytes,
+                            ).getOrThrow()
+                        } catch (error: Throwable) {
+                            val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error)
+                            if (cf != null) {
+                                capturedCloudflareChallenge.compareAndSet(null, cf)
+                                throw org.mozilla.javascript.WrappedException(cf)
+                            }
+                            throw error
+                        }
                     ).also { fetched ->
                         if (normalizedCacheUrl != null &&
                             fetched.statusCode in 200..299 &&
@@ -358,11 +369,13 @@ object ExtensionJsRuntime {
                             bodySample = html.take(8192),
                         )
                     ) {
-                        throw CloudflareChallengeException(
+                        val cf = CloudflareChallengeException(
                             url = requestedUrl,
                             host = resolvedHost,
                             message = "Cloudflare verification required for $resolvedHost. Tap 'Open verification' to continue.",
                         )
+                        capturedCloudflareChallenge.compareAndSet(null, cf)
+                        throw org.mozilla.javascript.WrappedException(cf)
                     }
 
                     return JSONObject()
@@ -1316,8 +1329,16 @@ object ExtensionJsRuntime {
                         try {
                           return fetchModule.fetchApi(url, init, encoding).then(function(response) {
                             return response.ok ? response.text() : '';
-                          }).catch(function() { return ''; });
+                          }).catch(function(error) {
+                            if (error && /Cloudflare|verification required/i.test(String(error.message || error))) {
+                              throw error;
+                            }
+                            return '';
+                          });
                         } catch (error) {
+                          if (error && /Cloudflare|verification required/i.test(String(error.message || error))) {
+                            return Promise.reject(error);
+                          }
                           return Promise.resolve('');
                         }
                       },
@@ -1344,8 +1365,16 @@ object ExtensionJsRuntime {
                           )).then(function(response) {
                             return response.statusCode >= 200 && response.statusCode < 300
                               ? (response.bodyBase64 || '') : '';
-                          }).catch(function() { return ''; });
+                          }).catch(function(error) {
+                            if (error && /Cloudflare|verification required/i.test(String(error.message || error))) {
+                              throw error;
+                            }
+                            return '';
+                          });
                         } catch (error) {
+                          if (error && /Cloudflare|verification required/i.test(String(error.message || error))) {
+                            return Promise.reject(error);
+                          }
                           return Promise.resolve('');
                         }
                       },
@@ -1623,6 +1652,7 @@ object ExtensionJsRuntime {
                         this.handlers = handlers || {};
                         this.options = options || {};
                         this.source = '';
+                        this._paused = false;
                       }
                       // LNReader multisrc bundles use the htmlparser2 Parser instance
                       // method while rebuilding chapter HTML. Keep this list aligned with
@@ -1638,24 +1668,48 @@ object ExtensionJsRuntime {
                           voidElements, String(name == null ? '' : name).toLowerCase()
                         );
                       };
+                      Parser.prototype.pause = function() {
+                        this._paused = true;
+                        return this;
+                      };
+                      Parser.prototype.resume = function() {
+                        this._paused = false;
+                        return this;
+                      };
+                      Parser.prototype.reset = function() {
+                        this.source = '';
+                        this._paused = false;
+                        return this;
+                      };
+                      Parser.prototype.parseComplete = function(data) {
+                        this.reset();
+                        this.write(data);
+                        return this.end();
+                      };
                       Parser.prototype.write = function(chunk) {
+                        if (this._paused) return this;
                         this.source += String(chunk == null ? '' : chunk);
                         return this;
                       };
                       Parser.prototype.end = function(chunk) {
-                        if (chunk != null) this.source += String(chunk);
+                        if (chunk != null && !this._paused) this.source += String(chunk);
+                        if (this._paused) return this;
                         var events = JSON.parse(__qnHtmlEvents(this.source, !!(this.options && this.options.xmlMode)));
                         for (var i=0;i<events.length;i++) {
+                          if (this._paused) break;
                           var event = events[i];
                           if (event.type === 'open') {
                             if (typeof this.handlers.onopentagname === 'function') {
                               this.handlers.onopentagname.call(this.handlers, event.name);
+                              if (this._paused) break;
                             }
                             if (typeof this.handlers.onattribute === 'function' && event.attribs) {
                               var attrKeys = Object.keys(event.attribs);
                               for (var a = 0; a < attrKeys.length; a++) {
                                 this.handlers.onattribute.call(this.handlers, attrKeys[a], event.attribs[attrKeys[a]], undefined);
+                                if (this._paused) break;
                               }
+                              if (this._paused) break;
                             }
                             if (typeof this.handlers.onopentag === 'function') {
                               this.handlers.onopentag.call(this.handlers, event.name, event.attribs);
@@ -1670,7 +1724,7 @@ object ExtensionJsRuntime {
                             }
                           }
                         }
-                        if (typeof this.handlers.onend === 'function') {
+                        if (!this._paused && typeof this.handlers.onend === 'function') {
                           this.handlers.onend.call(this.handlers);
                         }
                         this.source = '';
@@ -2003,24 +2057,156 @@ object ExtensionJsRuntime {
                       }
                       return {gcm:gcm};
                     }
+                    var qnNovelStatus = {
+                      Unknown:'Unknown', Ongoing:'Ongoing', Completed:'Completed',
+                      Licensed:'Licensed', PublishingFinished:'Publishing Finished',
+                      Cancelled:'Cancelled', OnHiatus:'On Hiatus', STUB:'STUB',
+                      Inactive:'Inactive',
+                      // Backwards-compatible aliases used by older published bundles.
+                      Paused:'On Hiatus', Dropped:'Cancelled'
+                    };
+                    var qnPluginErrorCodes = {
+                      Captcha: 'Captcha error, please open in webview',
+                      Cloudflare: 'Cloudflare is blocking requests. Try again later.',
+                      RateLimited: 'Too many requests (429). Please try again later.',
+                      NotFound: 'Content not found (404), it may have been removed from this source.',
+                      NovelNotFound: 'Novel not found (404), it may have been removed from this source.',
+                      ChapterNotFound: 'Chapter not found (404), it may have been removed from this source.',
+                      AuthRequired: 'Authentication required. Please log in via WebView.',
+                      EmptyContent: 'No readable content was found.',
+                      InvalidResponse: 'Invalid response from source.',
+                      NetworkError: 'Could not reach site, please try to open in webview.'
+                    };
+                    if (name === '@libs/pluginError') {
+                      var codesList = Object.keys(qnPluginErrorCodes).map(function(key) { return qnPluginErrorCodes[key]; });
+                      var statusToCode = {
+                        401: qnPluginErrorCodes.AuthRequired,
+                        403: qnPluginErrorCodes.Cloudflare,
+                        404: qnPluginErrorCodes.NotFound,
+                        429: qnPluginErrorCodes.RateLimited,
+                        503: qnPluginErrorCodes.Cloudflare
+                      };
+                      var challengeTitles = [
+                        'bot verification',
+                        'you are being redirected...',
+                        'un instant...',
+                        'one moment...',
+                        'just a moment...',
+                        'redirecting...',
+                        'attention required! | cloudflare'
+                      ];
+                      var appStoreUrlRegex = /^https?:\/\/(?:play\.google\.com|apps\.apple\.com)(?:[\/?#]|$)/i;
+                      function isAppStoreRedirect(url) {
+                        return Boolean(url && appStoreUrlRegex.test(String(url)));
+                      }
+                      function getHostnameBase(url) {
+                        var match = String(url || '').match(/^https?:\/\/([^\/?#]+)/i);
+                        var host = (match ? match[1] : '').toLowerCase().replace(/^www\./, '');
+                        if (!host) return '';
+                        var parts = host.split('.');
+                        if (parts.length > 1) parts.pop();
+                        return parts.join('.');
+                      }
+                      function createPluginError(code, options) {
+                        var message = (options && options.message) || code;
+                        var error = new Error(message);
+                        error.name = 'PluginError';
+                        error.code = code;
+                        if (options && options.status !== undefined) error.status = options.status;
+                        if (options && options.url) error.url = options.url;
+                        return error;
+                      }
+                      function httpError(status, message, url) {
+                        var code = Object.prototype.hasOwnProperty.call(statusToCode, status)
+                          ? statusToCode[status]
+                          : qnPluginErrorCodes.NetworkError;
+                        var fallbackMessage = (code === qnPluginErrorCodes.NetworkError && status)
+                          ? ('Could not reach site (' + status + '), please try to open in webview.')
+                          : code;
+                        return createPluginError(code, {
+                          status: status,
+                          message: message || fallbackMessage,
+                          url: url
+                        });
+                      }
+                      function checkResponse(response, options) {
+                        if (!response) {
+                          throw createPluginError(qnPluginErrorCodes.NetworkError, {
+                            message: options && options.message
+                          });
+                        }
+                        if (response.ok || (options && options.search && response.status === 404)) {
+                          return response;
+                        }
+                        if (response.status === 404 && options && options.notFoundCode) {
+                          throw createPluginError(options.notFoundCode, {
+                            status: response.status,
+                            message: options.message,
+                            url: response.url || undefined
+                          });
+                        }
+                        throw httpError(response.status, options && options.message, response.url || undefined);
+                      }
+                      function isChallengeHtml(html, requestUrl, responseUrl) {
+                        if (isAppStoreRedirect(responseUrl)) return false;
+                        if (requestUrl && responseUrl) {
+                          var reqHost = getHostnameBase(requestUrl);
+                          var resHost = getHostnameBase(responseUrl);
+                          if (reqHost && resHost && reqHost !== resHost) return true;
+                        }
+                        var titleMatch = String(html || '').match(/<title[^>]*>([^<]*)<\/title>/i);
+                        var title = titleMatch ? titleMatch[1].trim().toLowerCase() : '';
+                        if (!title) return false;
+                        return challengeTitles.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title);
+                      }
+                      function assertNoChallenge(html, requestUrl, responseUrl, message) {
+                        if (isAppStoreRedirect(responseUrl)) {
+                          throw createPluginError(qnPluginErrorCodes.InvalidResponse, {
+                            message: message || 'Site redirected to an app store; content is unavailable on the web.',
+                            url: responseUrl
+                          });
+                        }
+                        if (isChallengeHtml(html, requestUrl, responseUrl)) {
+                          throw createPluginError(qnPluginErrorCodes.Captcha, {
+                            status: 403,
+                            message: message,
+                            url: responseUrl || requestUrl
+                          });
+                        }
+                      }
+                      function isPluginError(error) {
+                        if (!(error instanceof Error)) return false;
+                        var code = error.code;
+                        return typeof code === 'string' && codesList.indexOf(code) !== -1;
+                      }
+                      var pluginErrorModule = {
+                        PluginError: qnPluginErrorCodes,
+                        createPluginError: createPluginError,
+                        httpError: httpError,
+                        checkResponse: checkResponse,
+                        isChallengeHtml: isChallengeHtml,
+                        assertNoChallenge: assertNoChallenge,
+                        isPluginError: isPluginError
+                      };
+                      pluginErrorModule.default = pluginErrorModule;
+                      return pluginErrorModule;
+                    }
                     if (name === '@libs/defaultCover') return {defaultCover: ''};
                     // Published NovelFire-family bundles still import this historical alias.
-                    if (name === '@/types/constants') return {defaultCover: ''};
+                    if (name === '@/types/constants') return {
+                      defaultCover: '',
+                      NovelStatus: qnNovelStatus,
+                      PluginError: qnPluginErrorCodes
+                    };
                     if (name === '@libs/novelStatus') return {
-                      NovelStatus: {
-                        Unknown:'Unknown', Ongoing:'Ongoing', Completed:'Completed',
-                        Licensed:'Licensed', PublishingFinished:'Publishing Finished',
-                        Cancelled:'Cancelled', OnHiatus:'On Hiatus', STUB:'STUB',
-                        Inactive:'Inactive',
-                        // Backwards-compatible aliases used by older published bundles.
-                        Paused:'On Hiatus', Dropped:'Cancelled'
-                      }
+                      NovelStatus: qnNovelStatus
                     };
                     if (name === '@libs/filterInputs') return {
                       FilterTypes: {
                         Picker:'Picker', CheckboxGroup:'Checkbox',
                         ExcludableCheckboxGroup:'XCheckbox',
-                        Switch:'Switch', TextInput:'Text', Input:'Text'
+                        Switch:'Switch', TextInput:'Text', Input:'Text',
+                        MultiText:'MultiText'
                       }
                     };
                     throw new Error("Unsupported LNReader module import: " + name);
@@ -2215,6 +2401,17 @@ object ExtensionJsRuntime {
             Context.toString(result)
             }
             output
+            }
+        } catch (error: Throwable) {
+            val unwrapped = (error as? org.mozilla.javascript.WrappedException)?.wrappedException ?: error
+            val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(unwrapped)
+                ?: capturedCloudflareChallenge.get()
+            if (cf != null) throw cf
+            throw unwrapped
+        }
+        val capturedChallenge = capturedCloudflareChallenge.get()
+        if (capturedChallenge != null && (output.isBlank() || output == "null" || output == "[]" || output == "\"\"")) {
+            throw capturedChallenge
         }
         require(output.toByteArray(Charsets.UTF_8).size <= MAX_RESULT_BYTES) {
             "Extension result exceeds the 8 MB limit."
@@ -2825,11 +3022,19 @@ object ExtensionJsRuntime {
         private val maxHtmlChars = 8 * 1024 * 1024
         private val maxSelectorChars = 500
         private val maxResults = 1_000
-        private val maxDocuments = 20
-        private val maxSelections = 2_000
+        private val maxDocuments = 64
+        private val maxSelections = 4_000
         private var nextId = 1
-        private val documents = mutableMapOf<Int, Document>()
-        private val selections = mutableMapOf<Int, List<Node>>()
+        private val documents = object : java.util.LinkedHashMap<Int, Document>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Document>?): Boolean {
+                return size > maxDocuments
+            }
+        }
+        private val selections = object : java.util.LinkedHashMap<Int, List<Node>>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, List<Node>>?): Boolean {
+                return size > maxSelections
+            }
+        }
 
         // LNReader's :icontains is not part of Jsoup's selector dialect. Translate it
         // to a Java-regex selector with case-insensitive matching, preserving arbitrary
@@ -2893,7 +3098,6 @@ object ExtensionJsRuntime {
                 "load" -> {
                     val html = value.orEmpty()
                     require(html.length <= maxHtmlChars) { "HTML input exceeds the 8 MB limit." }
-                    require(documents.size < maxDocuments) { "Extension exceeded the HTML document limit." }
                     val id = nextId++
                     documents[id] = if (index == 1) {
                         Jsoup.parse(html, baseUrl, Parser.xmlParser())
@@ -3313,7 +3517,6 @@ object ExtensionJsRuntime {
         private fun store(elements: List<Element>): Int = storeNodes(elements)
 
         private fun storeNodes(nodes: List<Node>): Int {
-            require(selections.size < maxSelections) { "Extension exceeded the HTML selection limit." }
             val id = nextId++
             selections[id] = nodes.take(maxResults)
             return id

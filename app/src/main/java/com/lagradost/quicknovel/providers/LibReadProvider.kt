@@ -42,7 +42,9 @@ open class LibReadAPI : FreewebnovelAPI() {
     ): HeadMainPageResponse {
         val url =
             if (tag.isNullOrBlank()) "$mainUrl/sort/${orderBy ?: "latest-release"}/$page" else "$mainUrl/genre/$tag/$page"
-        val document = app.get(url).document
+        val response = app.get(url)
+        checkFreeWebNovelChallenge(response.code, response.text, response.url)
+        val document = response.document
         val headers = document.select("div.ul-list1.ul-list1-2.ss-custom > div.li-row")
         val returnValue = headers.mapNotNull { h ->
             val h3 = h.selectFirst("h3.tit > a") ?: return@mapNotNull null
@@ -53,7 +55,18 @@ open class LibReadAPI : FreewebnovelAPI() {
                 name = title,
                 url = href
             ) {
-                posterUrl = fixUrlNull(h.selectFirst("div.pic > a > img, div.pic img")?.attr("src"))
+                posterUrl = fixUrlNull(
+                    h.selectFirst("picture source")
+                        ?.attr("srcset")
+                        ?.split(",")
+                        ?.lastOrNull()
+                        ?.trim()
+                        ?.substringBefore(" ")
+                ) ?: fixUrlNull(
+                    h.selectFirst("div.pic > a > img, div.pic img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
                 latestChapter = h.select("div.item").getOrNull(2)?.selectFirst("> div > a")?.text()
             }
         }
@@ -61,7 +74,9 @@ open class LibReadAPI : FreewebnovelAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.post(
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return emptyList()
+        val response = app.post(
             "$mainUrl/search",
             headers = mapOf(
                 "referer" to mainUrl,
@@ -70,8 +85,10 @@ open class LibReadAPI : FreewebnovelAPI() {
                 "accept" to "*/*",
                 "user-agent" to USER_AGENT
             ),
-            data = mapOf("searchkey" to query)
-        ).document
+            data = mapOf("searchkey" to trimmedQuery)
+        )
+        checkFreeWebNovelChallenge(response.code, response.text, response.url)
+        val document = response.document
 
         return document.select("div.li-row").mapNotNull { h ->
             val h3 = h.selectFirst("h3.tit > a") ?: return@mapNotNull null
@@ -83,7 +100,18 @@ open class LibReadAPI : FreewebnovelAPI() {
                 name = title,
                 url = href
             ) {
-                posterUrl = fixUrlNull(h.selectFirst("div.pic img")?.attr("src"))
+                posterUrl = fixUrlNull(
+                    h.selectFirst("picture source")
+                        ?.attr("srcset")
+                        ?.split(",")
+                        ?.lastOrNull()
+                        ?.trim()
+                        ?.substringBefore(" ")
+                ) ?: fixUrlNull(
+                    h.selectFirst("div.pic img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    }
+                )
                 latestChapter = h.select("div.item").getOrNull(2)?.selectFirst("> div > a")?.text()
             }
         }

@@ -88,7 +88,8 @@ object SonicMTLProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document = app.get("$mainUrl/?s=$query&post_type=wp-manga").document
+        val encoded = java.net.URLEncoder.encode(query.trim(), "UTF-8")
+        val document = app.get("$mainUrl/?s=$encoded&post_type=wp-manga").document
         return document.select("div.c-tabs-item__content").mapNotNull { h ->
             val titleA = h.selectFirst("div.post-title h3 a") ?: return@mapNotNull null
             val name = titleA.text()

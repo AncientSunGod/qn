@@ -346,6 +346,13 @@
     <string name="import_custom_font">Import custom font</string>
     <string name="custom_text_replacements">Custom text replacements</string>
     <string name="show_reading_progress">Show reading progress bar</string>
+    <string name="progress_whole_book">Whole-book progress</string>
+    <string name="progress_bar_rounded">Rounded progress bar</string>
+    <string name="progress_bar_height">Progress bar thickness</string>
+    <string name="progress_bar_color">Progress bar color</string>
+    <string name="theme_accent">Theme accent</string>
+    <string name="reader_text_color">Match text color</string>
+    <string name="custom_color">Custom color</string>
     <string name="a11y_translate_toggle">Toggle Original / Translated</string>
     <string name="auto_scroll">Auto-scroll</string>
     <string name="auto_scroll_speed">Auto-scroll speed</string>
@@ -366,4 +373,14 @@
     <string name="cloudflare_verification_subtitle">Complete the verification check below, then tap Done.</string>
     <string name="cloudflare_verification_done">Done</string>
     <string name="cloudflare_verification_required">Cloudflare verification required for %s.</string>
+    <string name="translation_engine_mode">Online translation engine</string>
+    <string name="translation_engine_mode_desc">Choose between the fast classic batching engine or the repaired improved engine</string>
+    <string name="translation_engine_original">Mode 1: Original (Classic Fast)</string>
+    <string name="translation_engine_improved">Mode 2: Improved (Repaired)</string>
+    <string name="copy_novel_name">Copy novel name</string>
+    <string name="novel_name_copied">Novel name copied</string>
+    <string name="library_title">Library</string>
+    <string name="library_books_count_format" formatted="true">%d books</string>
+    <string name="downloads_empty_title">No downloaded novels yet</string>
+    <string name="downloads_empty_desc">Download chapters from any source or import your own EPUB files to read offline.</string>
 </resources>

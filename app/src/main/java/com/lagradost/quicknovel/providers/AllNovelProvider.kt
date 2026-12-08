@@ -20,10 +20,30 @@ open class AllNovelAPI : MainAPI() {
     override val name = "AllNovel"
     override val mainUrl = "https://allnovel.org"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
 
     override val iconId = R.drawable.icon_allnovel
 
     override val iconBackgroundId = R.color.wuxiaWorldOnlineColor
+
+    private fun checkChallenge(statusCode: Int, body: String, url: String) {
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "allnovel.org"
+        if (statusCode == 403 || com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                statusCode = statusCode,
+                cfRay = null,
+                server = null,
+                cfMitigated = null,
+                location = null,
+                bodySample = body.take(8192),
+            )
+        ) {
+            throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                url = url,
+                host = host,
+                message = "Cloudflare verification required for $host. Tap 'Open verification' to continue.",
+            )
+        }
+    }
 
     open val ajaxUrl = "ajax-chapter-option"
 
@@ -117,7 +137,9 @@ open class AllNovelAPI : MainAPI() {
     ): HeadMainPageResponse {
         val url =
             if (orderBy == "" && tag != "All") "$mainUrl/genre/$tag?page=$page" else "$mainUrl/${if (orderBy.isNullOrBlank()) "hot-novel" else orderBy}?page=$page"
-        val document = app.get(url, headers = if(requireMobilUserAgent) movilUserAgent else pcUserAgent).document
+        val response = app.get(url, headers = if(requireMobilUserAgent) movilUserAgent else pcUserAgent)
+        checkChallenge(response.code, response.text, response.url)
+        val document = response.document
 
         return HeadMainPageResponse(
             url,
@@ -134,7 +156,9 @@ open class AllNovelAPI : MainAPI() {
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url).document
+        val response = app.get(url, headers = if (requireMobilUserAgent) movilUserAgent else pcUserAgent)
+        checkChallenge(response.code, response.text, response.url)
+        val document = response.document
         val content = (document.selectFirst("#chapter-content")
             ?: document.selectFirst("#chr-content"))
         if (content == null) return null
@@ -154,11 +178,16 @@ open class AllNovelAPI : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val document =
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        val response =
             if(requireMobilUserAgent)
-                app.get("$mainUrl/search?keyword=$query", headers =  movilUserAgent).document
+                app.get("$mainUrl/search?keyword=$encoded", headers = movilUserAgent)
             else
-                app.get("$mainUrl/search?keyword=$query").document// AJAX, MIGHT ADD QUICK SEARCH
+                app.get("$mainUrl/search?keyword=$encoded")
+        checkChallenge(response.code, response.text, response.url)
+        val document = response.document
         return document.select("#list-page>.archive>.list>.row").mapNotNull { h ->
             val title = h.selectFirst(">div>div>.truyen-title>a")
                 ?: h.selectFirst(">div>div>.novel-title>a") ?: return@mapNotNull null
@@ -169,17 +198,26 @@ open class AllNovelAPI : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url).document
+        val reqHeaders = if (requireMobilUserAgent) movilUserAgent else pcUserAgent
+        val pageResponse = app.get(url, headers = reqHeaders)
+        checkChallenge(pageResponse.code, pageResponse.text, pageResponse.url)
+        val document = pageResponse.document
         val name =
             document.selectFirst("h3.title")?.text() ?: throw ErrorLoadingException("invalid name")
 
         val dataNovelId = document.select("#rating").attr("data-novel-id")
-        val ajaxUrl = "$mainUrl/$ajaxUrl?novelId=$dataNovelId"
-        val chapterData = app.get(ajaxUrl).document
+        val chapterData = if (dataNovelId.isNotBlank()) {
+            val ajaxUrl = "$mainUrl/$ajaxUrl?novelId=$dataNovelId"
+            val chapterResponse = app.get(ajaxUrl, headers = reqHeaders)
+            checkChallenge(chapterResponse.code, chapterResponse.text, chapterResponse.url)
+            chapterResponse.document
+        } else {
+            document
+        }
 
         var parsed = chapterData.select("select > option")
         if (parsed.isEmpty()) {
-            parsed = chapterData.select("li[data-chapter-item] > a")
+            parsed = chapterData.select("li[data-chapter-item] > a, ul.list-chapter > li > a")
         }
 
         val data = parsed.mapNotNull { c ->
