@@ -282,12 +282,36 @@ class ReaderProgressTest {
         val comfortMargin = 60
         val anchorOffset = 360
 
-        // Inside safe region -> no scroll needed
+        // At reading anchor (with subpixel deadband) -> no scroll needed
         assertEquals(
             0,
             computeTtsScrollDelta(
                 lineTop = 460,
                 lineBottom = 520,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+        assertEquals(
+            0,
+            computeTtsScrollDelta(
+                lineTop = 462,
+                lineBottom = 522,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+
+        // Next line down inside viewport -> smoothly scrolls text up by one line so highlight stays anchored
+        assertEquals(
+            60,
+            computeTtsScrollDelta(
+                lineTop = 520,
+                lineBottom = 580,
                 viewportTop = viewportTop,
                 viewportBottom = viewportBottom,
                 comfortMargin = comfortMargin,

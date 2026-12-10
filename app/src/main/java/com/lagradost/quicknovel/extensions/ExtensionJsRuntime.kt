@@ -46,6 +46,30 @@ object ExtensionJsRuntime {
                 size > 64
         })
 
+    private data class CompiledBundleKey(
+        val extensionId: String,
+        val site: String,
+        val path: String,
+        val length: Long,
+        val lastModified: Long,
+    )
+
+    private data class CompiledExtensionBundle(
+        val script: org.mozilla.javascript.Script,
+        val approvedHosts: Set<String>,
+    )
+
+    private val compileCacheLock = Any()
+    @Volatile
+    private var compiledBootstrapScript: org.mozilla.javascript.Script? = null
+    @Volatile
+    private var compiledInvocationScript: org.mozilla.javascript.Script? = null
+    private val compiledBundleCache: MutableMap<CompiledBundleKey, CompiledExtensionBundle> =
+        Collections.synchronizedMap(object : LinkedHashMap<CompiledBundleKey, CompiledExtensionBundle>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CompiledBundleKey, CompiledExtensionBundle>?): Boolean =
+                size > 16
+        })
+
     internal fun clearSessionStorage(extensionId: String) {
         sessionStorage.remove(extensionId)
     }
@@ -53,6 +77,9 @@ object ExtensionJsRuntime {
     internal fun clearExtensionData(context: AndroidContext, extensionId: String) {
         clearSessionStorage(extensionId)
         staticAssetCache.clear()
+        synchronized(compileCacheLock) {
+            compiledBundleCache.keys.removeAll { it.extensionId == extensionId }
+        }
         context.getSharedPreferences(
             "quicknovel_extension_storage_$extensionId",
             AndroidContext.MODE_PRIVATE,
@@ -168,11 +195,26 @@ object ExtensionJsRuntime {
         val arguments = JSONArray(argumentsJson)
         val sourceFile = File(extension.bundlePath)
         require(sourceFile.isFile) { "Extension bundle is missing." }
-        require(sourceFile.length() in 1..MAX_SOURCE_BYTES.toLong()) {
+        val fileLength = sourceFile.length()
+        require(fileLength in 1..MAX_SOURCE_BYTES.toLong()) {
             "Extension bundle is empty or exceeds the 8 MB limit."
         }
-        val source = sourceFile.readText(Charsets.UTF_8)
-        require(source.isNotBlank()) { "Extension bundle is empty." }
+        val bundleKey = CompiledBundleKey(
+            extensionId = extension.id,
+            site = extension.site,
+            path = runCatching { sourceFile.canonicalPath }.getOrElse { sourceFile.absolutePath },
+            length = fileLength,
+            lastModified = sourceFile.lastModified(),
+        )
+        val cachedBundle = synchronized(compileCacheLock) { compiledBundleCache[bundleKey] }
+        val rawSource = if (cachedBundle == null) {
+            sourceFile.readText(Charsets.UTF_8).also {
+                require(it.isNotBlank()) { "Extension bundle is empty." }
+            }
+        } else {
+            null
+        }
+        val approvedHosts = cachedBundle?.approvedHosts ?: approvedHostsForBundle(extension.site, rawSource!!)
 
         val instructionLimit = when (operation) {
             "parseNovel" -> MAX_PARSE_NOVEL_INSTRUCTIONS
@@ -197,7 +239,6 @@ object ExtensionJsRuntime {
                 ScriptableObject.getProperty(scope, "module") as Scriptable,
                 "exports"
             ))
-            val approvedHosts = approvedHostsForBundle(extension.site, source)
             var fetchCount = 0
             val fetchFunction = object : BaseFunction() {
                 override fun call(
@@ -661,7 +702,8 @@ object ExtensionJsRuntime {
             aesFunction.prototype = ScriptableObject.getFunctionPrototype(scope)
             ScriptableObject.putProperty(scope, "__qnAesGcm", aesFunction)
             ScriptableObject.putProperty(scope, "__qnTimeZone", java.util.TimeZone.getDefault().id)
-            val compatibilityBootstrap = """
+            val bootstrapScript = compiledBootstrapScript ?: run {
+                val compatibilityBootstrap = """
                 (function() {
                   if (typeof this.globalThis === 'undefined') this.globalThis = this;
                   // Rhino 1.7.x throws SyntaxError on ES6 RegExp flags 'u'/'v'/'y'/'s'/'d'.
@@ -1578,7 +1620,8 @@ object ExtensionJsRuntime {
                         };
                         selection.is = function(predicate){
                           if (typeof predicate === 'function') {
-                            for (var i=0;i<selection.length;i++) {
+                            var len = selection.length;
+                            for (var i=0;i<len;i++) {
                               var item=wrapNode(call('eq',id,'',i));
                               if (predicate.call(item,i,item)) return true;
                             }
@@ -1592,7 +1635,8 @@ object ExtensionJsRuntime {
                         selection.not = function(predicate){
                           if (typeof predicate === 'function') {
                             var ids=[];
-                            for (var i=0;i<selection.length;i++) {
+                            var len = selection.length;
+                            for (var i=0;i<len;i++) {
                               var item=wrapNode(call('eq',id,'',i));
                               if (!predicate.call(item,i,item)) ids.push(item._qnSelectionId);
                             }
@@ -1606,7 +1650,8 @@ object ExtensionJsRuntime {
                         selection.filter = function(predicate){
                           if (typeof predicate === 'function') {
                             var ids=[];
-                            for (var i=0;i<selection.length;i++) {
+                            var len = selection.length;
+                            for (var i=0;i<len;i++) {
                               var item=wrapNode(call('eq',id,'',i));
                               if (predicate.call(item,i,item)) ids.push(item._qnSelectionId);
                             }
@@ -1632,7 +1677,8 @@ object ExtensionJsRuntime {
                         selection.remove = function(){call('remove',id);return selection;};
                         selection.empty = function(){call('htmlSet',id,'');return selection;};
                         selection.each = function(callback) {
-                          for (var i=0;i<selection.length;i++) {
+                          var len = selection.length;
+                          for (var i=0;i<len;i++) {
                             var item=wrapNode(call('eq',id,'',i));
                             if (callback.call(item,i,item) === false) break;
                           }
@@ -1640,7 +1686,8 @@ object ExtensionJsRuntime {
                         };
                         selection.map = function(callback) {
                           var values=[];
-                          for (var i=0;i<selection.length;i++) {
+                          var len = selection.length;
+                          for (var i=0;i<len;i++) {
                             var item=wrapNode(call('eq',id,'',i));
                             var res=callback.call(item,i,item);
                             if (res != null) values.push(res);
@@ -1648,7 +1695,7 @@ object ExtensionJsRuntime {
                           return {get:function(){return values;},toArray:function(){return values;}};
                         };
                         selection.get = function(index) {
-                          if (index == null) { var all=[]; for(var i=0;i<selection.length;i++) all.push(wrapNode(call('eq',id,'',i))); return all; }
+                          if (index == null) { var all=[]; var len=selection.length; for(var i=0;i<len;i++) all.push(wrapNode(call('eq',id,'',i))); return all; }
                           return wrapNode(call('eq',id,'',index));
                         };
                         return selection;
@@ -2330,11 +2377,28 @@ object ExtensionJsRuntime {
                   if (typeof this.sessionStorage === 'undefined') this.sessionStorage = qnStorageModule.sessionStorage;
                 }).call(this);
             """.trimIndent()
-            cx.evaluateString(scope, compatibilityBootstrap, "qn-compatibility.js", 1, null)
+                synchronized(compileCacheLock) {
+                    compiledBootstrapScript ?: cx.compileString(
+                        compatibilityBootstrap,
+                        "qn-compatibility.js",
+                        1,
+                        null,
+                    ).also { compiledBootstrapScript = it }
+                }
+            }
+            bootstrapScript.exec(cx, scope)
 
-
-            val normalizedSource = normalizeEs6RegexLiterals(source)
-            cx.evaluateString(scope, normalizedSource, "extension-${extension.id}.js", 1, null)
+            val bundleScript = cachedBundle?.script ?: synchronized(compileCacheLock) {
+                compiledBundleCache[bundleKey]?.script ?: cx.compileString(
+                    normalizeEs6RegexLiterals(rawSource!!),
+                    "extension-${extension.id}.js",
+                    1,
+                    null,
+                ).also { script ->
+                    compiledBundleCache[bundleKey] = CompiledExtensionBundle(script, approvedHosts)
+                }
+            }
+            bundleScript.exec(cx, scope)
             ScriptableObject.putProperty(scope, "__qnOperation", operation)
             ScriptableObject.putProperty(scope, "__qnArgumentsJson", arguments.toString())
             val output = if (operation == "transformChapterHtml") {
@@ -2356,7 +2420,8 @@ object ExtensionJsRuntime {
                 val transformed = cx.evaluateString(scope, "\$.html()", "extension-custom-result.js", 1, null)
                 JSONObject.quote(Context.toString(transformed))
             } else {
-                val invocation = """
+                val invocationScript = compiledInvocationScript ?: run {
+                    val invocation = """
                 (function() {
                   var exported = module.exports;
                   var plugin = exported && (exported.default || exported);
@@ -2458,7 +2523,16 @@ object ExtensionJsRuntime {
                   return JSON.stringify(result === undefined ? null : result);
                 })()
             """.trimIndent()
-            val result = cx.evaluateString(scope, invocation, "extension-call.js", 1, null)
+                    synchronized(compileCacheLock) {
+                        compiledInvocationScript ?: cx.compileString(
+                            invocation,
+                            "extension-call.js",
+                            1,
+                            null,
+                        ).also { compiledInvocationScript = it }
+                    }
+                }
+            val result = invocationScript.exec(cx, scope)
             Context.toString(result)
             }
             output

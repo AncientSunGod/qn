@@ -1659,5 +1659,35 @@ class ExtensionJsRuntimeTest {
         }
     }
 
+    @Test
+    fun cachedScriptExecutionKeepsScopesIsolatedAndEnforcesInstructionBudget() {
+        val (ext, file) = extension(
+            "var counter = 0; " +
+                "module.exports = { parseChapter: function(path) { " +
+                "counter += 1; " +
+                "return '<p>' + path + ':' + counter + '</p>'; " +
+                "} };"
+        )
+        val (loopExt, loopFile) = extension(
+            "module.exports = { parseChapter: function() { while (true) {} } };"
+        )
+        try {
+            val first = ExtensionJsRuntime.execute(ext, "parseChapter", "[\"ch-1\"]").getOrThrow()
+            val second = ExtensionJsRuntime.execute(ext, "parseChapter", "[\"ch-2\"]").getOrThrow()
+            assertEquals("\"<p>ch-1:1</p>\"", first.json)
+            assertEquals("\"<p>ch-2:1</p>\"", second.json)
+
+            // Warm call still enforces per-execution instruction budget on infinite loops.
+            val loopResult = ExtensionJsRuntime.execute(loopExt, "parseChapter", "[]")
+            assertTrue(loopResult.isFailure)
+            assertTrue(
+                loopResult.exceptionOrNull()?.message?.contains("instruction budget") == true
+            )
+        } finally {
+            file.delete()
+            loopFile.delete()
+        }
+    }
+
 }
 

@@ -80,6 +80,12 @@ class ProviderAndCookieFixesTest {
                 body = "Forbidden",
             ),
         )
+        assertFalse(
+            isWtrLabTurnstileChallengePayload(
+                statusCode = 200,
+                body = """<html><head><script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script></head><body><a href="/cdn-cgi/l/email-protection">Contact</a><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}}}</script></body></html>""",
+            ),
+        )
     }
 
     @Test

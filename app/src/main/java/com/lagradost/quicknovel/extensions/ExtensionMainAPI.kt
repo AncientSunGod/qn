@@ -535,10 +535,50 @@ class ExtensionMainAPI internal constructor(
                   poll();
                 })();
             """.trimIndent()
-        } else null
+        } else {
+            """
+                (function() {
+                  if (window.__qnBypassStarted) return;
+                  window.__qnBypassStarted = true;
+                  var clearTicks = 0;
+                  var checks = 0;
+                  function tick() {
+                    checks++;
+                    var isChallenge = !!(
+                      document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]') ||
+                      (document.title || '').toLowerCase().indexOf('just a moment') !== -1 ||
+                      (document.title || '').toLowerCase().indexOf('attention required') !== -1
+                    );
+                    if (isChallenge) {
+                      clearTicks = 0;
+                      var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value
+                        || document.querySelector('#cf-chl-widget-multi-token')?.value;
+                      var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success')
+                        || document.querySelector('#challenge-form input[type="submit"]');
+                      if (cfToken && submitButton && !window.wasClicked) {
+                        window.wasClicked = true;
+                        submitButton.click();
+                      }
+                    } else if (document.readyState === 'complete') {
+                      clearTicks++;
+                      if (clearTicks >= 2) {
+                        if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                          NativeAndroid.onElementFound('CLEAR');
+                        }
+                        return;
+                      }
+                    }
+                    if (checks < 30) {
+                      setTimeout(tick, 500);
+                    }
+                  }
+                  setTimeout(tick, 450);
+                })();
+            """.trimIndent()
+        }
         val session = runCatching {
             com.lagradost.quicknovel.network.WebViewResolver(scriptToFinish = waitScript).resolveUsingWebView(
-                url = chapterWebUrl,
+                request = com.lagradost.nicehttp.requestCreator("GET", chapterWebUrl),
                 requestCallBack = { request ->
                     if (!request.url.host.equals(targetHost, ignoreCase = true)) {
                         false
@@ -556,8 +596,8 @@ class ExtensionMainAPI internal constructor(
                             (isFenrirHost && !nowFrRead.isNullOrBlank() && nowFrRead != frReadBefore)
                     }
                 },
-                completionStabilityDelay = kotlin.time.Duration.parse("3s"),
-                maxTimeout = kotlin.time.Duration.parse("16s"),
+                completionStabilityDelay = if (isFenrirHost) kotlin.time.Duration.parse("3s") else kotlin.time.Duration.parse("1.5s"),
+                maxTimeout = kotlin.time.Duration.parse("15s"),
             )
         }.getOrNull()
         val cookiesAfter = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(

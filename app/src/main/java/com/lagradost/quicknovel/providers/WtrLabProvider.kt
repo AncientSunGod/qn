@@ -47,6 +47,16 @@ internal fun isWtrLabTurnstileChallengePayload(statusCode: Int, body: String): B
             return false
         }
     }
+    val lower = trimmed.lowercase()
+    if (statusCode == 200 && lower.contains("__next_data__") &&
+        !lower.contains("<title>just a moment") &&
+        !lower.contains("cf-browser-verification") &&
+        !lower.contains("_cf_chl_opt") &&
+        !lower.contains("class=\"cf-turnstile\"") &&
+        !lower.contains("class='cf-turnstile'")
+    ) {
+        return false
+    }
     return com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
         statusCode = statusCode,
         cfRay = null,

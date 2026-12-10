@@ -43,6 +43,26 @@ class CloudflareRecoveryPolicyTest {
         assertTrue(isCloudflareChallengeResponse(403, "ray-3", "cloudflare", null, null, "<title>Attention Required! | Cloudflare</title>"))
         assertFalse(isCloudflareChallengeResponse(503, null, "nginx", null, null, "Service temporarily unavailable"))
         assertFalse(isCloudflareChallengeResponse(200, "ray-2", "cloudflare", null, null, "<html><body>Normal chapter text</body></html>"))
+        assertFalse(
+            isCloudflareChallengeResponse(
+                200,
+                "ray-4",
+                "cloudflare",
+                null,
+                null,
+                "<html><body><a href=\"/cdn-cgi/l/email-protection\">Email</a><script defer src=\"/cdn-cgi/rum\"></script><p>Just a moment, said the hero while verifying access.</p></body></html>",
+            ),
+        )
+        assertTrue(
+            isCloudflareChallengeResponse(
+                200,
+                "ray-5",
+                "cloudflare",
+                null,
+                null,
+                "<html><head><title>Just a moment...</title></head><body>Enable JavaScript</body></html>",
+            ),
+        )
     }
 
     @Test

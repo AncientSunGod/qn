@@ -57,28 +57,51 @@ internal fun isCloudflareChallengeResponse(
         !cfRay.isNullOrBlank() ||
             server?.contains("cloudflare", ignoreCase = true) == true
 
+    val lowerLocation = location.orEmpty().lowercase()
+    if (lowerLocation.contains("/cdn-cgi/challenge") || lowerLocation.contains("/cdn-cgi/l/chk_")) {
+        return true
+    }
+
     val lowerBody = bodySample.lowercase()
-    val isChallengeBody = lowerBody.contains("cf-browser-verification") ||
-        lowerBody.contains("checking your browser") ||
-        lowerBody.contains("just a moment") ||
-        lowerBody.contains("attention required! | cloudflare") ||
-        lowerBody.contains("/cdn-cgi/") ||
-        lowerBody.contains("one moment...") ||
-        lowerBody.contains("un momento…") ||
-        lowerBody.contains("cf-turnstile") ||
-        lowerBody.contains("challenges.cloudflare.com") ||
-        lowerBody.contains("verifying access") ||
-        lowerBody.contains("confirm you're human") ||
-        lowerBody.contains("please complete the turnstile")
+    val hasStrictChallengeMarker =
+        lowerBody.contains("cf-browser-verification") ||
+            lowerBody.contains("_cf_chl_opt") ||
+            lowerBody.contains("/cdn-cgi/challenge-platform") ||
+            lowerBody.contains("cf-challenge-running") ||
+            lowerBody.contains("id=\"challenge-form\"") ||
+            lowerBody.contains("id='challenge-form'") ||
+            lowerBody.contains("id=\"challenge-running\"") ||
+            lowerBody.contains("id='challenge-running'") ||
+            lowerBody.contains("cf-turnstile") ||
+            lowerBody.contains("challenges.cloudflare.com") ||
+            lowerBody.contains("<title>attention required! | cloudflare") ||
+            lowerBody.contains("<title>just a moment") ||
+            lowerBody.contains("<title>one moment") ||
+            lowerBody.contains("<title>checking your browser") ||
+            lowerBody.contains("<title>un momento")
 
-    if (statusCode in setOf(403, 503, 520) && (hasCloudflareHeaders || isChallengeBody)) {
+    val hasChallengeProse =
+        hasStrictChallengeMarker ||
+            lowerBody.contains("checking your browser") ||
+            lowerBody.contains("just a moment") ||
+            lowerBody.contains("attention required! | cloudflare") ||
+            lowerBody.contains("one moment...") ||
+            lowerBody.contains("un momento…") ||
+            lowerBody.contains("verifying access") ||
+            lowerBody.contains("confirm you're human") ||
+            lowerBody.contains("confirm you’re human") ||
+            lowerBody.contains("please complete the turnstile")
+
+    if (statusCode in setOf(403, 503, 520) && (hasCloudflareHeaders || hasChallengeProse)) {
         return true
     }
-    if (statusCode == 429 && isChallengeBody) {
+    if (statusCode == 429 && hasChallengeProse) {
         return true
     }
 
-    return location.orEmpty().lowercase().contains("/cdn-cgi/") || isChallengeBody
+    // On 2xx/3xx responses, never flag prose strings or generic /cdn-cgi/ paths
+    // (such as /cdn-cgi/l/email-protection or /cdn-cgi/rum) as a challenge.
+    return hasStrictChallengeMarker
 }
 
 /**
@@ -90,6 +113,46 @@ class CloudflareKiller : Interceptor {
     companion object {
         const val TAG = "CloudflareKiller"
         private val mutex = Mutex() // Ensures only one bypass runs at a time
+        private val ANDROID_WEBVIEW_BRAND_REGEX = Regex(""",?\s*"Android WebView";v="[^"]*"""")
+        private val CLEAR_OR_CLICK_SCRIPT = """
+            (function() {
+                if (window.__qnBypassStarted) return;
+                window.__qnBypassStarted = true;
+                var clearTicks = 0;
+                var checks = 0;
+                function tick() {
+                    checks++;
+                    var isChallenge = !!(
+                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]') ||
+                        (document.title || '').toLowerCase().indexOf('just a moment') !== -1 ||
+                        (document.title || '').toLowerCase().indexOf('attention required') !== -1
+                    );
+                    if (isChallenge) {
+                        clearTicks = 0;
+                        var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value
+                            || document.querySelector('#cf-chl-widget-multi-token')?.value;
+                        var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success')
+                            || document.querySelector('#challenge-form input[type="submit"]');
+                        if (cfToken && submitButton && !window.wasClicked) {
+                            window.wasClicked = true;
+                            submitButton.click();
+                        }
+                    } else if (document.readyState === 'complete') {
+                        clearTicks++;
+                        if (clearTicks >= 2) {
+                            if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                                NativeAndroid.onElementFound('CLEAR');
+                            }
+                            return;
+                        }
+                    }
+                    if (checks < 32) {
+                        setTimeout(tick, 500);
+                    }
+                }
+                setTimeout(tick, 450);
+            })();
+        """.trimIndent()
     }
 
     /** In-memory cache for cookies associated with each host*/
@@ -101,9 +164,9 @@ class CloudflareKiller : Interceptor {
         val host = request.url.host
 
         // If we already have cookies in CookieManager (e.g. cf_clearance, fr_read, or session
-        // cookies from the integrated in-app browser), replay them with the captured WebView UA.
+        // cookies from the integrated in-app browser) or a captured WebView UA, replay with browser fingerprint.
         val initialCookies = savedCookies[host]?.takeIf { it.isNotEmpty() } ?: getAllCookiesForUrl(url)
-        if (initialCookies.isNotEmpty()) {
+        if (initialCookies.isNotEmpty() || WebViewResolver.webViewUserAgent != null) {
             val response = proceed(request, initialCookies)
             if (!looksLikeCloudflareChallenge(response)) return@runBlocking response
 
@@ -113,12 +176,12 @@ class CloudflareKiller : Interceptor {
                 clearClearanceCookiesForHost(request.url)
                 savedCookies.remove(host)
             }
+        } else {
+            // Try the request normally. Only invoke WebView bypass when the response looks like a challenge.
+            val initialResponse = chain.proceed(request)
+            if (!looksLikeCloudflareChallenge(initialResponse)) return@runBlocking initialResponse
+            initialResponse.close()
         }
-
-        // Try the request normally. Only invoke WebView bypass when the response looks like a challenge.
-        val initialResponse = chain.proceed(request)
-        if (!looksLikeCloudflareChallenge(initialResponse)) return@runBlocking initialResponse
-        initialResponse.close()
 
         // Bypass needed. Locked section to prevent multiple WebViews from opening
         mutex.withLock {
@@ -146,7 +209,12 @@ class CloudflareKiller : Interceptor {
             }
         }
 
-        val finalResponse = chain.proceed(request)
+        val latestCookies = savedCookies[host]?.takeIf { it.isNotEmpty() } ?: getAllCookiesForUrl(url)
+        val finalResponse = if (latestCookies.isNotEmpty() || WebViewResolver.webViewUserAgent != null) {
+            proceed(request, latestCookies)
+        } else {
+            chain.proceed(request)
+        }
         if (looksLikeCloudflareChallenge(finalResponse)) {
             finalResponse.close()
             val recoveryUrl = resolveCloudflareRecoveryUrl(
@@ -185,31 +253,39 @@ class CloudflareKiller : Interceptor {
     private suspend fun proceed(request: Request, cookiesMap: Map<String, String>): Response {
         val host = request.url.host
         val ua = WebViewResolver.webViewUserAgent
-                ?: WebViewResolver.getWebViewUserAgent()
-                ?: USER_AGENT
-        val captured = WebViewResolver.capturedHeaders[host] ?: emptyMap()
+            ?: WebViewResolver.getWebViewUserAgent()
+            ?: USER_AGENT
+        val captured = WebViewResolver.capturedHeaders[host.lowercase()] ?: emptyMap()
 
         val builder = Headers.Builder()
-        builder.add("Host", host)
         captured.filter { it.key.lowercase().startsWith("sec-ch-ua") }.forEach { (k, v) ->
-            val masked = v.replace(", \"Android WebView\";v=\"150\"", "")
+            val masked = v.replace(ANDROID_WEBVIEW_BRAND_REGEX, "")
                 .replace("Android WebView", "Chromium")
-            builder.add(k, masked)
+                .trimStart(',', ' ')
+            if (masked.isNotBlank()) {
+                builder.add(k, masked)
+            }
         }
         builder.add("User-Agent", ua)
         val acceptHeader = request.header("Accept")
             ?: captured["Accept"]
             ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
         builder.add("Accept", acceptHeader)
-        val originHeader = request.header("Origin")
-            ?: "${request.url.scheme}://${request.url.host}"
-        builder.add("Origin", originHeader)
+
+        val explicitOrigin = request.header("Origin")
+        if (!explicitOrigin.isNullOrBlank()) {
+            builder.add("Origin", explicitOrigin)
+        } else if (!request.method.equals("GET", ignoreCase = true) &&
+            !request.method.equals("HEAD", ignoreCase = true)
+        ) {
+            builder.add("Origin", "${request.url.scheme}://${request.url.host}")
+        }
 
         captured.filter { it.key.lowercase().startsWith("sec-fetch-") }.forEach { (k, v) ->
             builder.add(k, v)
         }
         val referer = request.header("Referer") ?: captured["Referer"]
-        ?: "${request.url.scheme}://${request.url.host}/"
+            ?: "${request.url.scheme}://${request.url.host}/"
         builder.add("Referer", referer)
         builder.add(
             "Accept-Language",
@@ -254,26 +330,32 @@ class CloudflareKiller : Interceptor {
         val clearanceBefore = cookiesBefore["cf_clearance"]
 
         Log.d(TAG, "Loading webview to solve cloudflare for $recoveryUrl (source=${request.method} ${request.url})")
-        WebViewResolver(
+        val resolved = WebViewResolver(
             interceptUrl = null,
             userAgent = null,
             useOkhttp = false,
+            scriptToFinish = CLEAR_OR_CLICK_SCRIPT,
         ).resolveUsingWebView(
-            url = recoveryUrl,
-            maxTimeout = 22.seconds,
-        ) { req ->
-            val current = getAllCookiesForUrl(req.url.toString())
-            val newClearance = current["cf_clearance"]
-            !newClearance.isNullOrBlank() && newClearance != clearanceBefore
-        }
+            request = com.lagradost.nicehttp.requestCreator("GET", recoveryUrl),
+            requestCallBack = { req ->
+                val current = getAllCookiesForUrl(req.url.toString())
+                val newClearance = current["cf_clearance"]
+                !newClearance.isNullOrBlank() && newClearance != clearanceBefore
+            },
+            completionStabilityDelay = 1.5.seconds,
+            maxTimeout = 16.seconds,
+        )
 
         val cookies = getAllCookiesForUrl(recoveryUrl) + getAllCookiesForUrl(url)
         val gainedNewCookie = cookies.isNotEmpty() && (
             cookies["cf_clearance"]?.let { it.isNotBlank() && it != clearanceBefore } == true ||
                 cookies != cookiesBefore
             )
-        if (!cookies.containsKey("cf_clearance") && !gainedNewCookie) return null
-        savedCookies[host] = cookies
+        val loadedCleanPage = (resolved.first as? String) == "CLEAR"
+        if (!loadedCleanPage && !cookies.containsKey("cf_clearance") && !gainedNewCookie) return null
+        if (cookies.isNotEmpty()) {
+            savedCookies[host] = cookies
+        }
         return proceed(request, cookies)
     }
 }

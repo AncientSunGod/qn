@@ -117,21 +117,11 @@ internal fun computeTtsScrollDelta(
 ): Int {
     val safeTop = viewportTop + comfortMargin
     val safeBottom = viewportBottom - comfortMargin
-    if (lineTop >= safeTop && lineBottom <= safeBottom) {
-        return 0
-    }
-    if (lineTop < safeTop) {
-        return lineTop - (viewportTop + readingAnchorOffset)
-    }
-    if (lineTop <= safeTop) {
-        return 0
-    }
-    val desiredDelta = maxOf(
-        lineTop - (viewportTop + readingAnchorOffset),
-        lineBottom - safeBottom,
-    )
-    val maxDeltaKeepingTopSafe = (lineTop - safeTop).coerceAtLeast(0)
-    return minOf(desiredDelta, maxDeltaKeepingTopSafe)
+    val lineHeight = (lineBottom - lineTop).coerceAtLeast(0)
+    val maxAnchorTop = (safeBottom - lineHeight).coerceAtLeast(safeTop)
+    val targetTop = (viewportTop + readingAnchorOffset).coerceIn(safeTop, maxAnchorTop)
+    val delta = lineTop - targetTop
+    return if (delta.absoluteValue <= 2) 0 else delta
 }
 
 class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
@@ -842,7 +832,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         if ((delta > 0 && binding.realText.canScrollVertically(1)) ||
             (delta < 0 && binding.realText.canScrollVertically(-1))
         ) {
-            if (delta.absoluteValue > viewportHeight * 2) {
+            if (delta.absoluteValue > viewportHeight) {
                 binding.realText.scrollBy(0, delta)
             } else {
                 binding.realText.smoothScrollBy(0, delta)

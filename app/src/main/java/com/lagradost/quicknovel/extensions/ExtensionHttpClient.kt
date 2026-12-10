@@ -204,9 +204,8 @@ object ExtensionHttpClient {
                 connection.readTimeout = READ_TIMEOUT_MS
                 val parsedUrl = URL(currentUrl)
                 val requestHost = parsedUrl.host.lowercase(Locale.ROOT)
-                val browserUserAgent = runCatching {
-                    WebViewResolver.getWebViewUserAgent()
-                }.getOrNull()
+                val browserUserAgent = WebViewResolver.webViewUserAgent
+                    ?: runCatching { WebViewResolver.getWebViewUserAgent() }.getOrNull()
                 connection.setRequestProperty(
                     "User-Agent",
                     browserUserAgent?.takeIf { it.isNotBlank() }
@@ -247,7 +246,7 @@ object ExtensionHttpClient {
                 if (callerReferer == null) {
                     connection.setRequestProperty("Referer", "$requestOrigin/")
                 }
-                if (!hasExplicitOrigin) {
+                if (!hasExplicitOrigin && currentMethod != "GET" && currentMethod != "HEAD") {
                     val derivedOrigin = when {
                         callerRefererOrigin != null && !callerRefererOrigin.equals(requestOrigin, ignoreCase = true) ->
                             callerRefererOrigin
@@ -466,10 +465,51 @@ object ExtensionHttpClient {
         )
         val clearanceBefore = cookiesBeforeMap["cf_clearance"]
         val frReadBefore = cookiesBeforeMap["fr_read"]
+        val clearOrClickScript = if (!isFenrirHost) {
+            """
+            (function() {
+                if (window.__qnBypassStarted) return;
+                window.__qnBypassStarted = true;
+                var clearTicks = 0;
+                var checks = 0;
+                function tick() {
+                    checks++;
+                    var isChallenge = !!(
+                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]') ||
+                        (document.title || '').toLowerCase().indexOf('just a moment') !== -1 ||
+                        (document.title || '').toLowerCase().indexOf('attention required') !== -1
+                    );
+                    if (isChallenge) {
+                        clearTicks = 0;
+                        var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value
+                            || document.querySelector('#cf-chl-widget-multi-token')?.value;
+                        var submitButton = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success')
+                            || document.querySelector('#challenge-form input[type="submit"]');
+                        if (cfToken && submitButton && !window.wasClicked) {
+                            window.wasClicked = true;
+                            submitButton.click();
+                        }
+                    } else if (document.readyState === 'complete') {
+                        clearTicks++;
+                        if (clearTicks >= 2) {
+                            if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                                NativeAndroid.onElementFound('CLEAR');
+                            }
+                            return;
+                        }
+                    }
+                    if (checks < 30) {
+                        setTimeout(tick, 500);
+                    }
+                }
+                setTimeout(tick, 450);
+            })();
+            """.trimIndent()
+        } else null
         val browserSession = runCatching {
             runBlocking {
-                WebViewResolver().resolveUsingWebView(
-                    url = recoveryUrl,
+                WebViewResolver(scriptToFinish = clearOrClickScript).resolveUsingWebView(
+                    request = com.lagradost.nicehttp.requestCreator("GET", recoveryUrl),
                     requestCallBack = { request ->
                         if (!request.url.host.equals(targetHost, ignoreCase = true)) {
                             false
@@ -488,8 +528,8 @@ object ExtensionHttpClient {
                             gainedClearance || gainedFrRead
                         }
                     },
-                    completionStabilityDelay = 4.seconds,
-                    maxTimeout = 18.seconds,
+                    completionStabilityDelay = if (isFenrirHost) 3.seconds else 1.5.seconds,
+                    maxTimeout = 15.seconds,
                 )
             }
         }.getOrNull()
@@ -506,16 +546,17 @@ object ExtensionHttpClient {
             (!clearanceAfter.isNullOrBlank() && clearanceAfter != clearanceBefore) ||
                 (isFenrirHost && !frReadAfter.isNullOrBlank() && frReadAfter != frReadBefore) ||
                 (cookiesAfterMap.isNotEmpty() && cookiesAfterMap != cookiesBeforeMap)
-        return browserSession != null && gainedClearanceCookie
+        val loadedCleanPage = !isFenrirHost && (browserSession?.first as? String) == "CLEAR"
+        return browserSession != null && (gainedClearanceCookie || loadedCleanPage)
     }
 
     private fun storeResponseCookies(connection: HttpURLConnection, url: String) {
         runCatching {
-            val cookieManager = CookieManager.getInstance()
             val cookies = connection.headerFields.entries
                 .filter { it.key.equals("Set-Cookie", ignoreCase = true) }
                 .flatMap { it.value.orEmpty() }
             if (cookies.isNotEmpty()) {
+                val cookieManager = CookieManager.getInstance()
                 // Set all cookies before waiting, with one bounded overall timeout.
                 // A per-cookie wait could stall a provider for many seconds if a response
                 // contains a large number of Set-Cookie headers.
@@ -524,8 +565,8 @@ object ExtensionHttpClient {
                     cookieManager.setCookie(url, cookie) { stored.countDown() }
                 }
                 stored.await(2, TimeUnit.SECONDS)
+                cookieManager.flush()
             }
-            cookieManager.flush()
         }
     }
 
