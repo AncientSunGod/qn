@@ -70,6 +70,48 @@ object ExtensionJsRuntime {
         }
     }
 
+    /**
+     * Rhino 1.7.x casts any Throwable escaping a host Java method that is not a
+     * RuntimeException, Error, or RhinoException with `(Error) ex`, causing a
+     * ClassCastException on checked network/IO exceptions (e.g. UnknownHostException).
+     */
+    internal fun rethrowForRhino(error: Throwable): Nothing {
+        when (error) {
+            is RuntimeException, is Error, is org.mozilla.javascript.RhinoException -> throw error
+            else -> throw org.mozilla.javascript.WrappedException(error)
+        }
+    }
+
+    internal fun unwrapRhinoThrowable(error: Throwable): Throwable {
+        var current: Throwable = error
+        var depth = 0
+        while (depth++ < 8) {
+            current = when (current) {
+                is org.mozilla.javascript.WrappedException -> current.wrappedException ?: break
+                is org.mozilla.javascript.JavaScriptException -> {
+                    val value = current.value
+                    when {
+                        value is Throwable -> value
+                        value is org.mozilla.javascript.Wrapper && value.unwrap() is Throwable ->
+                            value.unwrap() as Throwable
+                        value is Scriptable -> {
+                            val javaEx = ScriptableObject.getProperty(value, "javaException")
+                            when {
+                                javaEx is Throwable -> javaEx
+                                javaEx is org.mozilla.javascript.Wrapper && javaEx.unwrap() is Throwable ->
+                                    javaEx.unwrap() as Throwable
+                                else -> break
+                            }
+                        }
+                        else -> break
+                    }
+                }
+                else -> break
+            }
+        }
+        return current
+    }
+
     private const val MAX_SOURCE_BYTES = 8 * 1024 * 1024
     private const val MAX_ARGUMENT_BYTES = 256 * 1024
     private const val MAX_RESULT_BYTES = 8 * 1024 * 1024
@@ -163,7 +205,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     fetchCount += 1
                     val requestLimit = if (operation == "parseNovel" || operation == "parseChapter") 100 else 30
                     require(fetchCount <= requestLimit) {
@@ -239,7 +281,7 @@ object ExtensionJsRuntime {
                                 capturedCloudflareChallenge.compareAndSet(null, cf)
                                 throw org.mozilla.javascript.WrappedException(cf)
                             }
-                            throw error
+                            rethrowForRhino(error)
                         }
                     ).also { fetched ->
                         if (normalizedCacheUrl != null &&
@@ -274,7 +316,9 @@ object ExtensionJsRuntime {
                             responseJson.put("bodyBase64", encodeBase64(response.bodyBytes))
                         }
                     }
-                    return responseJson.toString()
+                    responseJson.toString()
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             fetchFunction.parentScope = scope
@@ -287,7 +331,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val requestedUrl = args.firstOrNull()?.toString().orEmpty()
                     val (targetHost, waitForSelector, timeoutMs, settleMs) = try {
                         webviewFetchCount += 1
@@ -314,7 +358,7 @@ object ExtensionJsRuntime {
                         val settle = options.optLong("settleMs", 400L).coerceIn(0L, 10_000L)
                         listOf(resolvedHost, selector, timeout, settle)
                     } catch (error: IllegalArgumentException) {
-                        return JSONObject()
+                        return@call JSONObject()
                             .put("ok", false)
                             .put("url", requestedUrl)
                             .put("html", "")
@@ -378,11 +422,13 @@ object ExtensionJsRuntime {
                         throw org.mozilla.javascript.WrappedException(cf)
                     }
 
-                    return JSONObject()
+                    JSONObject()
                         .put("ok", !html.isNullOrBlank())
                         .put("url", requestedUrl)
                         .put("html", html.orEmpty())
                         .toString()
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             fetchViaWebviewFunction.parentScope = scope
@@ -395,7 +441,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val requestedDelayMs = when (val value = args.firstOrNull()) {
                         is Number -> value.toLong()
                         null -> 0L
@@ -416,7 +462,9 @@ object ExtensionJsRuntime {
                             throw IllegalStateException("Extension timer was interrupted.", error)
                         }
                     }
-                    return 0
+                    0
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             timerDelayFunction.parentScope = scope
@@ -429,7 +477,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val command = args.getOrNull(0)?.toString().orEmpty()
                     val selectionIdArg = args.getOrNull(1)
                     val selectionId = (selectionIdArg as? Number)?.toInt()
@@ -439,7 +487,9 @@ object ExtensionJsRuntime {
                     val indexArg = args.getOrNull(3)
                     val index = (indexArg as? Number)?.toInt()
                         ?: indexArg?.toString()?.toIntOrNull()
-                    return htmlBridge.invoke(command, selectionId, value, index)
+                    htmlBridge.invoke(command, selectionId, value, index)
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             htmlFunction.parentScope = scope
@@ -451,9 +501,11 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val xmlMode = args.getOrNull(1) == true || args.getOrNull(1)?.toString() == "true"
-                    return htmlBridge.parseEvents(args.firstOrNull()?.toString().orEmpty(), xmlMode)
+                    htmlBridge.parseEvents(args.firstOrNull()?.toString().orEmpty(), xmlMode)
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             htmlEventsFunction.parentScope = scope
@@ -465,7 +517,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val command = args.getOrNull(0)?.toString().orEmpty()
                     val key = args.getOrNull(1)?.toString().orEmpty()
                     val rawValue = args.getOrNull(2)?.toString().orEmpty()
@@ -559,7 +611,9 @@ object ExtensionJsRuntime {
                         }
                         else -> throw IllegalArgumentException("Unsupported extension storage operation.")
                     }
-                    return output
+                    output
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             storageFunction.parentScope = scope
@@ -571,7 +625,7 @@ object ExtensionJsRuntime {
                     callScope: Scriptable,
                     thisObj: Scriptable,
                     args: Array<out Any>,
-                ): Any {
+                ): Any = try {
                     val mode = args.getOrNull(0)?.toString().orEmpty()
                     require(mode == "encrypt" || mode == "decrypt") { "Unsupported AES-GCM operation." }
                     val key = jsByteArray(args.getOrNull(1))
@@ -595,10 +649,12 @@ object ExtensionJsRuntime {
                     )
                     if (aad != null) cipher.updateAAD(aad)
                     val output = cipher.doFinal(input)
-                    return context.newArray(
+                    context.newArray(
                         callScope,
                         output.map { (it.toInt() and 0xff) as Any }.toTypedArray(),
                     )
+                } catch (error: Throwable) {
+                    rethrowForRhino(error)
                 }
             }
             aesFunction.parentScope = scope
@@ -1294,35 +1350,40 @@ object ExtensionJsRuntime {
                             throw new Error('Only string and simple FormData request bodies are supported by this extension bridge.');
                           }
                         }
-                        return Promise.resolve(JSON.parse(__qnFetch(String(url), JSON.stringify(request), responseEncoding))).then(function(r) {
-                          var responseHeaders = r.headers || {};
-                          function responseBytes() {
-                            return r.bodyBase64 ? qnBase64ToBytes(r.bodyBase64) : qnTextEnc.encode(r.body || '');
-                          }
-                          return {
-                            url: r.url, status: r.statusCode, ok: r.statusCode >= 200 && r.statusCode < 300,
-                            statusText: r.statusText || String(r.statusCode), body: r.body,
-                            text: function() { return Promise.resolve(r.body); },
-                            json: function() { return Promise.resolve(JSON.parse(r.body)); },
-                            arrayBuffer: function() { return Promise.resolve(responseBytes().buffer); },
-                            bytes: function() { return Promise.resolve(responseBytes()); },
-                            blob: function() { return Promise.resolve(new QNBlob(responseBytes(), r.contentType || '')); },
-                            headers: {
-                              get: function(key) {
-                                var normalized = String(key).toLowerCase();
-                                return responseHeaders[normalized] ||
-                                  (normalized === 'content-type' ? r.contentType : null);
-                              },
-                              has: function(key) {
-                                return this.get(key) != null;
-                              },
-                              forEach: function(callback) {
-                                Object.keys(responseHeaders).forEach(function(key) {
-                                  callback(responseHeaders[key], key);
-                                });
-                              }
+                        return new QNPromise(function(resolve, reject) {
+                          try {
+                            var r = JSON.parse(__qnFetch(String(url), JSON.stringify(request), responseEncoding));
+                            var responseHeaders = r.headers || {};
+                            function responseBytes() {
+                              return r.bodyBase64 ? qnBase64ToBytes(r.bodyBase64) : qnTextEnc.encode(r.body || '');
                             }
-                          };
+                            resolve({
+                              url: r.url, status: r.statusCode, ok: r.statusCode >= 200 && r.statusCode < 300,
+                              statusText: r.statusText || String(r.statusCode), body: r.body,
+                              text: function() { return Promise.resolve(r.body); },
+                              json: function() { return Promise.resolve(JSON.parse(r.body)); },
+                              arrayBuffer: function() { return Promise.resolve(responseBytes().buffer); },
+                              bytes: function() { return Promise.resolve(responseBytes()); },
+                              blob: function() { return Promise.resolve(new QNBlob(responseBytes(), r.contentType || '')); },
+                              headers: {
+                                get: function(key) {
+                                  var normalized = String(key).toLowerCase();
+                                  return responseHeaders[normalized] ||
+                                    (normalized === 'content-type' ? r.contentType : null);
+                                },
+                                has: function(key) {
+                                  return this.get(key) != null;
+                                },
+                                forEach: function(callback) {
+                                  Object.keys(responseHeaders).forEach(function(key) {
+                                    callback(responseHeaders[key], key);
+                                  });
+                                }
+                              }
+                            });
+                          } catch (error) {
+                            reject(error);
+                          }
                         });
                       },
                       fetchText: function(url, init, encoding) {
@@ -2403,7 +2464,7 @@ object ExtensionJsRuntime {
             output
             }
         } catch (error: Throwable) {
-            val unwrapped = (error as? org.mozilla.javascript.WrappedException)?.wrappedException ?: error
+            val unwrapped = unwrapRhinoThrowable(error)
             val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(unwrapped)
                 ?: capturedCloudflareChallenge.get()
             if (cf != null) throw cf

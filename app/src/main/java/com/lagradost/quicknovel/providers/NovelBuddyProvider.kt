@@ -2,12 +2,15 @@ package com.lagradost.quicknovel.providers
 
 import android.net.Uri
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
+import com.lagradost.quicknovel.fixUrl
+import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
 import com.lagradost.quicknovel.newSearchResponse
@@ -132,45 +135,67 @@ object NovelBuddyProvider : MainAPI() {
         val queryPath = params.joinToString("") { "${it.first}=${it.second}&" }
         val url = "$apiUrl/search?${queryPath}page=$page&limit=24"
         val response = app.get(url).parsed<Root>()
+        val items = response.data?.items.orEmpty()
         return HeadMainPageResponse(
             url,
-            response.data.items.map { element ->
-                val title = element.name
-                val href = element.url
+            items.mapNotNull { element ->
+                val title = element.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val rawHref = element.url?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: element.slug?.trim()?.takeIf { it.isNotEmpty() }?.let { "/$it" }
+                    ?: return@mapNotNull null
+                val href = fixUrl(rawHref)
                 newSearchResponse(title, href) {
-                    posterUrl = element.cover
+                    posterUrl = fixUrlNull(element.cover)
                 }
             })
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val document = app.get(url.replaceFirst("y.com", "y.me")).document
+        val cleanUrl = fixUrl(url.replaceFirst("y.com", "y.me"))
+        val document = app.get(cleanUrl).document
 
         val jsonData = document.selectFirst("script#__NEXT_DATA__")?.data()
-            ?: throw Exception("Invalid data")
+        val nextData = jsonData?.let { runCatching { parseJson<NextData>(it) }.getOrNull() }
+        val initialManga = nextData?.props?.pageProps?.initialManga
 
-        val nextData = parseJson<NextData>(jsonData)
-        val bookId = nextData.props.pageProps.initialManga.id
-        val title = nextData.props.pageProps.initialManga.name
+        val bookId = initialManga?.id?.takeIf { it.isNotBlank() }
+        val title = initialManga?.name?.takeIf { it.isNotBlank() }
+            ?: document.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: document.selectFirst("meta[property=og:title]")?.attr("content")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: throw ErrorLoadingException("Could not load novel metadata from $cleanUrl")
 
-        val api = "$apiUrl/$bookId/chapters"
-        val apiDoc = app.get(api).parsed<ChaptersApiResponse>()
+        val apiDoc = bookId?.let { id ->
+            runCatching { app.get("$apiUrl/$id/chapters").parsed<ChaptersApiResponse>() }.getOrNull()
+        }
+        val chapters = apiDoc?.data?.chapters.orEmpty().mapNotNull { li ->
+            val chName = li.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val rawChUrl = li.url?.trim()?.takeIf { it.isNotEmpty() }
+                ?: li.slug?.trim()?.takeIf { it.isNotEmpty() }?.let { "${cleanUrl.trimEnd('/')}/$it" }
+                ?: return@mapNotNull null
+            newChapterData(chName, fixUrl(rawChUrl))
+        }.reversed().ifEmpty {
+            document.select("a[href*='/chapter']").mapNotNull { link ->
+                val chHref = link.attr("href").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val chName = link.text().trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                newChapterData(chName, fixUrl(chHref))
+            }.distinctBy { it.url }
+        }
 
-        val chapters = apiDoc.data.chapters.map { li ->
-            val name = li.name
-            val url = li.url
-            newChapterData(name, url)
-        }.reversed()
-
-
-        return newStreamResponse(title, url, chapters) {
-            this.posterUrl = nextData.props.pageProps.initialManga.cover
-            this.synopsis = nextData.props.pageProps.initialManga.summary
-
-            this.author =
-                nextData.props.pageProps.initialManga.authors.joinToString(", ") { it.name }
-            this.tags = nextData.props.pageProps.initialManga.genres.map { it.name }
-            setStatus(nextData.props.pageProps.initialManga.status)
+        return newStreamResponse(title, cleanUrl, chapters) {
+            this.posterUrl = fixUrlNull(
+                initialManga?.cover?.takeIf { it.isNotBlank() }
+                    ?: document.selectFirst("meta[property=og:image]")?.attr("content")
+            )
+            this.synopsis = initialManga?.summary?.takeIf { it.isNotBlank() }
+                ?: document.selectFirst("meta[property=og:description]")?.attr("content")
+            this.author = initialManga?.authors.orEmpty()
+                .mapNotNull { it.name?.trim()?.takeIf { n -> n.isNotEmpty() } }
+                .joinToString(", ")
+                .ifBlank { null }
+            this.tags = initialManga?.genres.orEmpty()
+                .mapNotNull { it.name?.trim()?.takeIf { g -> g.isNotEmpty() } }
+                .ifEmpty { null }
+            setStatus(initialManga?.status)
             reviewData = bookId
         }
     }
@@ -205,84 +230,86 @@ object NovelBuddyProvider : MainAPI() {
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
-        val url = "$apiUrl/search?page=1&limit=7&q=${Uri.encode(query)}"
+        val url = "$apiUrl/search?page=1&limit=12&q=${Uri.encode(query)}"
         val document = app.get(url).parsed<Root>()
 
-        return document.data.items.map { element ->
-            val title = element.name
-            val href = element.url
-            newSearchResponse(title, href) {
-                posterUrl = element.cover
+        return document.data?.items.orEmpty().mapNotNull { element ->
+            val title = element.name?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val rawHref = element.url?.trim()?.takeIf { it.isNotEmpty() }
+                ?: element.slug?.trim()?.takeIf { it.isNotEmpty() }?.let { "/$it" }
+                ?: return@mapNotNull null
+            newSearchResponse(title, fixUrl(rawHref)) {
+                posterUrl = fixUrlNull(element.cover)
             }
         }
     }
 
     data class NextData(
-        @JsonProperty("props") val props: NextProps
+        @JsonProperty("props") val props: NextProps? = null
     )
 
     data class NextProps(
-        @JsonProperty("pageProps") val pageProps: NextPageProps
+        @JsonProperty("pageProps") val pageProps: NextPageProps? = null
     )
 
     data class NextPageProps(
-        @JsonProperty("initialManga") val initialManga: InitialManga
+        @JsonProperty("initialManga") val initialManga: InitialManga? = null
     )
 
     data class InitialManga(
-        @JsonProperty("id") val id: String,
-        @JsonProperty("name") val name: String,
-        @JsonProperty("cover") val cover: String,
-        @JsonProperty("summary") val summary: String,
-        @JsonProperty("status") val status: String,
-        @JsonProperty("authors") val authors: List<Author>,
-        @JsonProperty("genres") val genres: List<Genre>
+        @JsonProperty("id") val id: String? = null,
+        @JsonProperty("name") val name: String? = null,
+        @JsonProperty("cover") val cover: String? = null,
+        @JsonProperty("summary") val summary: String? = null,
+        @JsonProperty("status") val status: String? = null,
+        @JsonProperty("authors") val authors: List<Author>? = null,
+        @JsonProperty("genres") val genres: List<Genre>? = null
     )
 
     data class Author(
-        @JsonProperty("name") val name: String
+        @JsonProperty("name") val name: String? = null
     )
 
     data class Genre(
-        @JsonProperty("name") val name: String
+        @JsonProperty("name") val name: String? = null
     )
 
     data class Root(
-        @JsonProperty("data") val data: Data,
+        @JsonProperty("data") val data: Data? = null,
     )
 
     data class Data(
-        @JsonProperty("items") val items: List<Item>,
+        @JsonProperty("items") val items: List<Item>? = null,
     )
 
     data class Item(
-        @JsonProperty("id") val id: String,
-        @JsonProperty("url") val url: String,
-        @JsonProperty("name") val name: String,
-        @JsonProperty("slug") val slug: String,
-        @JsonProperty("cover") val cover: String?,
-        @JsonProperty("status") val status: String,
-        @JsonProperty("rating") val rating: Double,
+        @JsonProperty("id") val id: String? = null,
+        @JsonProperty("url") val url: String? = null,
+        @JsonProperty("name") val name: String? = null,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("cover") val cover: String? = null,
+        @JsonProperty("status") val status: String? = null,
+        @JsonProperty("rating") val rating: Double? = null,
     )
 
 
     data class ChaptersApiResponse(
-        @JsonProperty("success") val success: Boolean,
-        @JsonProperty("data") val data: ChaptersData,
-        @JsonProperty("message") val message: String,
+        @JsonProperty("success") val success: Boolean? = null,
+        @JsonProperty("data") val data: ChaptersData? = null,
+        @JsonProperty("message") val message: String? = null,
     )
 
     data class ChaptersData(
-        @JsonProperty("chapters") val chapters: List<Chapter>,
+        @JsonProperty("chapters") val chapters: List<Chapter>? = null,
     )
 
     data class Chapter(
-        @JsonProperty("id") val id: String,
-        @JsonProperty("url") val url: String,
-        @JsonProperty("name") val name: String,
-        @JsonProperty("slug") val slug: String,
-        @JsonProperty("updated_at") val updatedAt: String,
-        @JsonProperty("cv") val cv: Long,
+        @JsonProperty("id") val id: String? = null,
+        @JsonProperty("url") val url: String? = null,
+        @JsonProperty("name") val name: String? = null,
+        @JsonProperty("slug") val slug: String? = null,
+        @JsonProperty("updated_at") val updatedAt: String? = null,
+        @JsonProperty("cv") val cv: Long? = null,
     )
 
     data class CommentResponse(

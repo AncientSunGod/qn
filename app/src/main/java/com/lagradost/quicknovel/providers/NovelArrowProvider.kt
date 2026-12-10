@@ -205,11 +205,11 @@ object NovelArrowProvider : MainAPI() {
         }
 
         val htmlUrl = if (genre.isNotBlank()) {
-            "$mainUrl/genre/${URLEncoder.encode(genre, "UTF-8")}?page=$page"
+            "$mainUrl/novelping-genres/${URLEncoder.encode(genre, "UTF-8")}?page=$page"
         } else if (status == "completed") {
-            "$mainUrl/completed?page=$page"
+            "$mainUrl/sort/completed?page=$page"
         } else {
-            "$mainUrl/latest?page=$page"
+            "$mainUrl/sort/latest?page=$page"
         }
         val doc = app.get(htmlUrl).document
         val parsed = parseNovelPingSearchHtml(doc, mainUrl).map { item ->

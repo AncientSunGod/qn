@@ -4,7 +4,10 @@ import com.lagradost.quicknovel.MainAPI
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.network.utils.CookiesUtils
 import com.lagradost.quicknovel.network.utils.CookiesUtils.toCookieString
+import com.lagradost.quicknovel.util.AppUtils.parseJson
+import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,5 +48,93 @@ class ProviderAndCookieFixesTest {
         assertTrue(FreewebnovelProvider.hasMainPage)
         assertTrue(WtrLabProvider.usesCloudFlareKiller)
         assertTrue(FenrirRealProvider.usesCloudFlareKiller)
+        assertTrue(GalaxyNovelsProvider.usesCloudFlareKiller)
+        assertTrue(ReadfromnetProvider.usesCloudFlareKiller)
+        assertTrue(NovelLightProvider.usesCloudFlareKiller)
+        assertTrue(NovelBuddyProvider.usesCloudFlareKiller)
+    }
+
+    @Test
+    fun wtrLabTurnstileDetectorIgnoresFalseFlagAndFlagsRealChallenges() {
+        assertFalse(
+            isWtrLabTurnstileChallengePayload(
+                statusCode = 200,
+                body = """{"success":true,"require_turnstile":false,"data":{"body":["Line 1"]}}""",
+            ),
+        )
+        assertTrue(
+            isWtrLabTurnstileChallengePayload(
+                statusCode = 200,
+                body = """{"success":false,"require_turnstile":true}""",
+            ),
+        )
+        assertTrue(
+            isWtrLabTurnstileChallengePayload(
+                statusCode = 400,
+                body = """{"success":false,"error":"Turnstile verification failed"}""",
+            ),
+        )
+        assertTrue(
+            isWtrLabTurnstileChallengePayload(
+                statusCode = 403,
+                body = "Forbidden",
+            ),
+        )
+    }
+
+    @Test
+    fun wuxiaClickMainPageUsesBrowseEndpointForUnfilteredListings() {
+        assertEquals(
+            "https://wuxia.click/browse?page=2&sort=chapters",
+            buildWuxiaClickMainPageUrl("https://wuxia.click", 2, "", "-num_of_chaps", ""),
+        )
+        assertEquals(
+            "https://wuxia.click/browse?page=1&sort=rating",
+            buildWuxiaClickMainPageUrl("https://wuxia.click/", 1, null, "-rating", null),
+        )
+        assertEquals(
+            "https://wuxia.click/category/fantasy?page=3&order_by=-name",
+            buildWuxiaClickMainPageUrl("https://wuxia.click", 3, "fantasy", "-name", null),
+        )
+        assertEquals(
+            "https://wuxia.click/tag/system?page=1&order_by=",
+            buildWuxiaClickMainPageUrl("https://wuxia.click", 1, null, null, "system"),
+        )
+    }
+
+    @Test
+    fun novelBuddyDtosAndNovelArrowHtmlFallbackParseSafely() {
+        val parsedRoot = parseJson<NovelBuddyProvider.Root>(
+            """{"data":{"items":[{"name":"Test Novel","slug":"test-novel","cover":null,"rating":null}]}}""",
+        )
+        val item = parsedRoot.data?.items?.singleOrNull()
+        assertEquals("Test Novel", item?.name)
+        assertEquals("test-novel", item?.slug)
+        assertNull(item?.cover)
+
+        val searchDoc = Jsoup.parse(
+            """
+            <div class="list-novel">
+              <div class="row">
+                <h3 class="novel-title"><a href="/book/alpha" title="Alpha Tale">Alpha Tale</a></h3>
+                <img data-src="//cdn.novelping.com/alpha.jpg" />
+              </div>
+            </div>
+            """.trimIndent(),
+        )
+        val results = parseNovelPingSearchHtml(searchDoc, NovelArrowProvider.mainUrl)
+        assertEquals(1, results.size)
+        assertEquals("Alpha Tale", results[0].name)
+        assertEquals("https://novelping.com/book/alpha", results[0].url)
+        assertEquals("https://cdn.novelping.com/alpha.jpg", results[0].posterUrl)
+
+        val archiveDoc = Jsoup.parse(
+            """<template><ul><li><a href="/book/alpha/chapter-1">Chapter 1</a></li></ul></template>""",
+        )
+        val chapters = parseNovelPingArchiveHtml(archiveDoc, NovelArrowProvider.mainUrl)
+        assertEquals(1, chapters.size)
+        assertEquals("Chapter 1", chapters[0].name)
+        assertEquals("https://novelping.com/book/alpha/chapter-1", chapters[0].url)
     }
 }
+

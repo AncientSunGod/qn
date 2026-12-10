@@ -18,6 +18,9 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import javax.crypto.Cipher
@@ -26,6 +29,33 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.math.roundToInt
 
 internal const val DEFAULT_WTR_LAB_AES_KEY = "IJAFUUxjM25hyzL2AZrn0wl7cESED6Ru"
+
+internal fun isWtrLabTurnstileChallengePayload(statusCode: Int, body: String): Boolean {
+    if (statusCode == 403) return true
+    val trimmed = body.trim()
+    if (trimmed.startsWith("{")) {
+        val json = runCatching { org.json.JSONObject(trimmed) }.getOrNull()
+        if (json != null) {
+            if (json.optBoolean("require_turnstile", false)) return true
+            val errorText = json.optString("error", "")
+            val messageText = json.optString("message", "")
+            if (errorText.contains("turnstile", ignoreCase = true) ||
+                messageText.contains("turnstile", ignoreCase = true)
+            ) {
+                return true
+            }
+            return false
+        }
+    }
+    return com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+        statusCode = statusCode,
+        cfRay = null,
+        server = null,
+        cfMitigated = null,
+        location = null,
+        bodySample = body.take(8192),
+    ) || body.take(8192).contains("\"require_turnstile\":true", ignoreCase = true)
+}
 
 internal fun decodeWtrLabBase64(input: String): ByteArray {
     val clean = input.replace(Regex("""\s+"""), "")
@@ -199,6 +229,7 @@ object WtrLabProvider : MainAPI() {
     override val lang = "en"
     override val iconId = R.drawable.icon_wtrlab
     override val hasMainPage = true
+    override val rateLimitTime = 750L
     override val usesCloudFlareKiller = true
     override val hasReviews = true
     override val mainCategories = listOf(
@@ -277,18 +308,7 @@ object WtrLabProvider : MainAPI() {
 
 
     private fun checkWtrLabChallenge(statusCode: Int, body: String, url: String) {
-        val sample = body.take(8192)
-        if (statusCode == 403 ||
-            sample.contains("require_turnstile", ignoreCase = true) ||
-            com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
-                statusCode = statusCode,
-                cfRay = null,
-                server = null,
-                cfMitigated = null,
-                location = null,
-                bodySample = sample,
-            )
-        ) {
+        if (isWtrLabTurnstileChallengePayload(statusCode, body)) {
             throw com.lagradost.quicknovel.network.CloudflareChallengeException(
                 url = url,
                 host = "wtr-lab.com",
@@ -527,6 +547,55 @@ object WtrLabProvider : MainAPI() {
         val serviceUsed: String,
     )
 
+    private val readerApiMutex = Mutex()
+
+    @Volatile
+    private var lastReaderApiAtMs: Long = 0L
+
+    private suspend fun executeReaderGetWithRetry(
+        requestUrl: String,
+        refererUrl: String,
+        payloadJson: String? = null,
+    ): com.lagradost.nicehttp.NiceResponse {
+        var lastResponse: com.lagradost.nicehttp.NiceResponse? = null
+        for (attempt in 0..2) {
+            val response = readerApiMutex.withLock {
+                val now = System.currentTimeMillis()
+                val waitMs = (lastReaderApiAtMs + 600L) - now
+                if (waitMs > 0L) delay(waitMs)
+                lastReaderApiAtMs = System.currentTimeMillis()
+                if (payloadJson != null) {
+                    app.post(
+                        url = requestUrl,
+                        headers = mapOf(
+                            "Accept" to "application/json",
+                            "Content-Type" to "application/json",
+                            "Origin" to mainUrl,
+                            "Referer" to refererUrl,
+                        ),
+                        requestBody = payloadJson.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()),
+                    )
+                } else {
+                    app.get(requestUrl, headers = mapOf("Referer" to refererUrl))
+                }
+            }
+            lastResponse = response
+            if (response.code != 429) {
+                return response
+            }
+            if (attempt < 2) {
+                val retryAfterSec = response.headers["Retry-After"]?.trim()?.toLongOrNull()
+                val backoffMs = (retryAfterSec?.times(1000L) ?: (1500L * (attempt + 1)))
+                    .coerceIn(750L, 5000L)
+                delay(backoffMs)
+            }
+        }
+        if (lastResponse?.code == 429) {
+            throw ErrorLoadingException("Rate limited by WTR-LAB (HTTP 429). Wait a moment and reload.")
+        }
+        return lastResponse!!
+    }
+
     private suspend fun resolveWtrLabBodyWithService(
         url: String,
         doc: org.jsoup.nodes.Document,
@@ -543,24 +612,17 @@ object WtrLabProvider : MainAPI() {
             put("retry", false)
             put("force_retry", false)
         }.toString()
-        val postRes = app.post(
-            url = "$mainUrl/api/reader/get",
-            headers = mapOf(
-                "Accept" to "application/json",
-                "Content-Type" to "application/json",
-                "Origin" to mainUrl,
-                "Referer" to url,
-            ),
-            requestBody = payloadJson.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()),
+        val postRes = executeReaderGetWithRetry(
+            requestUrl = "$mainUrl/api/reader/get",
+            refererUrl = url,
+            payloadJson = payloadJson,
         )
         val rawBody = postRes.text
-        if (postRes.code == 403 || rawBody.contains("turnstile", ignoreCase = true) ||
-            rawBody.contains("require_turnstile", ignoreCase = true)
-        ) {
+        if (isWtrLabTurnstileChallengePayload(postRes.code, rawBody)) {
             throw com.lagradost.quicknovel.network.CloudflareChallengeException(
                 url = url,
                 host = "wtr-lab.com",
-                message = "WTR-LAB requires Turnstile verification. Tap 'Verify in browser' to continue reading.",
+                message = "WTR-LAB requires Turnstile verification. Tap 'Open verification' to continue.",
             )
         }
 
@@ -569,7 +631,7 @@ object WtrLabProvider : MainAPI() {
             throw com.lagradost.quicknovel.network.CloudflareChallengeException(
                 url = url,
                 host = "wtr-lab.com",
-                message = "WTR-LAB requires Turnstile verification. Tap 'Verify in browser' to continue reading.",
+                message = "WTR-LAB requires Turnstile verification. Tap 'Open verification' to continue.",
             )
         }
 
@@ -581,8 +643,11 @@ object WtrLabProvider : MainAPI() {
             .ifBlank { json.optJSONObject("data")?.optString("content_url", "").orEmpty() }
             .trim()
         val payloadObj = if (contentUrl.isNotBlank() && contentUrl != "null") {
-            val contentRes = app.get(fixUrl(contentUrl), headers = mapOf("Referer" to url))
-            if (contentRes.code == 403 || contentRes.text.contains("turnstile", ignoreCase = true)) {
+            val contentRes = executeReaderGetWithRetry(
+                requestUrl = fixUrl(contentUrl),
+                refererUrl = url,
+            )
+            if (isWtrLabTurnstileChallengePayload(contentRes.code, contentRes.text)) {
                 throw com.lagradost.quicknovel.network.CloudflareChallengeException(
                     url = url,
                     host = "wtr-lab.com",

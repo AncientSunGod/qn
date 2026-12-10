@@ -8,6 +8,7 @@ open class ReadfromnetAPI : MainAPI() {
     override val name = "ReadFrom.Net"
     override val mainUrl = "https://readfrom.net"
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
 
     override val iconId = R.drawable.icon_readfromnet
 
@@ -1364,12 +1365,56 @@ open class ReadfromnetAPI : MainAPI() {
         "Adventure Thriller" to "adventure-thriller",
     ).sortedBy { it.first }.let { listOf("All" to "allbooks") + it }
 
-    //both are necessary
     private val baseHeaders = mapOf(
-        "user-agent" to "Mozilla/5.0",
-        "user-agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+        "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
     )
 
+    private fun isBotSecurityGate(body: String): Boolean {
+        val lower = body.lowercase()
+        return lower.contains("проверка безопасности") ||
+            (body.length < 3500 &&
+                !lower.contains("box_in") &&
+                !lower.contains("texttoread") &&
+                lower.contains("document.cookie") &&
+                lower.contains("<script"))
+    }
+
+    private suspend fun getDocumentWithSecurityBypass(url: String): org.jsoup.nodes.Document {
+        val response = app.get(url, headers = baseHeaders)
+        val raw = response.text
+        if (!isBotSecurityGate(raw) && response.code in 200..299) {
+            return response.document
+        }
+        val waitScript = """
+            (function() {
+              var deadline = Date.now() + 12000;
+              function poll() {
+                var ready = document.querySelector('#textToRead, div.box_in, h2.title') !== null;
+                if (ready || Date.now() >= deadline) {
+                  setTimeout(function() {
+                    var html = document.documentElement ? document.documentElement.outerHTML : '';
+                    if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                      NativeAndroid.onElementFound(html);
+                    }
+                  }, 300);
+                } else {
+                  setTimeout(poll, 200);
+                }
+              }
+              poll();
+            })();
+        """.trimIndent()
+        val solved = kotlinx.coroutines.withTimeoutOrNull(16_000L) {
+            com.lagradost.quicknovel.network.WebViewResolver(scriptToFinish = waitScript)
+                .resolveUsingWebView(
+                    com.lagradost.nicehttp.requestCreator("GET", url, headers = baseHeaders)
+                ).first as? String
+        }
+        if (!solved.isNullOrBlank() && !isBotSecurityGate(solved)) {
+            return org.jsoup.Jsoup.parse(solved, url)
+        }
+        return response.document
+    }
 
     override suspend fun loadMainPage(
         page: Int,
@@ -1378,7 +1423,7 @@ open class ReadfromnetAPI : MainAPI() {
         tag: String?
     ): HeadMainPageResponse {
         val url = "$mainUrl/$tag/page/$page/"
-        val response = app.get(url, headers = baseHeaders).document
+        val response = getDocumentWithSecurityBypass(url)
         val returnValue = response.select("div.box_in").mapNotNull { h ->
             val name = h.selectFirst("h2")?.text() ?: return@mapNotNull null
             val cUrl = h.selectFirst(" div > h2.title > a ")?.attr("href") ?: return@mapNotNull null
@@ -1389,25 +1434,23 @@ open class ReadfromnetAPI : MainAPI() {
             }
         }
 
-
-
         return HeadMainPageResponse(url, returnValue)
     }
 
     override suspend fun loadHtml(url: String): String? {
-        val document = app.get(url, headers = baseHeaders).document
+        val document = getDocumentWithSecurityBypass(url)
         document.select("div.splitnewsnavigation").remove()
         document.select("div.splitnewsnavigation2").remove()
-        return  document.selectFirst("#textToRead")?.html()
+        return document.selectFirst("#textToRead")?.html()
     }
 
     override suspend fun search(query: String): List<SearchResponse> {
         val encodedQuery = java.net.URLEncoder.encode(query.trim(), "UTF-8")
-        val document = app.get("$mainUrl/build_in_search/?q=$encodedQuery", headers = baseHeaders).document
+        val document = getDocumentWithSecurityBypass("$mainUrl/build_in_search/?q=$encodedQuery")
         val headers = document.select("div > article > div.box_in[id='search result']")
         return headers.mapNotNull { h ->
             val name = h.selectFirst(" div > h2.title > a > b")?.text() ?: return@mapNotNull null
-            val cUrl = fixUrlNull( h.selectFirst(" div > h2.title > a ")?.attr("href"))?:""
+            val cUrl = fixUrlNull(h.selectFirst(" div > h2.title > a ")?.attr("href")) ?: ""
 
             newSearchResponse(
                 name = name,
@@ -1420,7 +1463,7 @@ open class ReadfromnetAPI : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse? {
-        val document =app.get(url, headers =baseHeaders).document
+        val document = getDocumentWithSecurityBypass(url)
         val name =
             document.selectFirst(" h2 ")?.text()?.substringBefore(", page")?.substringBefore("#")
                 ?: return null

@@ -1602,5 +1602,62 @@ class ExtensionJsRuntimeTest {
         }
     }
 
+    @Test
+    fun checkedExceptionFromFetchDoesNotCrashRhinoAndPropagatesToCatchOrCaller() {
+        val (catchExt, catchFile) = extension(
+            "module.exports = { searchNovels: function() { " +
+                "return fetch('https://example.com/api')" +
+                ".then(function() { return [{ name: 'unexpected', path: '/bad' }]; })" +
+                ".catch(function(err) { return [{ name: String(err && err.message || err), path: '/recovered' }]; }); " +
+                "} };"
+        )
+        val (propagateExt, propagateFile) = extension(
+            "module.exports = { parseChapter: function() { " +
+                "return fetch('https://example.com/chapter-1').then(function(r) { return r.text(); }); " +
+                "} };"
+        )
+        try {
+            val caught = ExtensionJsRuntime.execute(
+                extension = catchExt,
+                operation = "searchNovels",
+                argumentsJson = "[]",
+                testRequestOverride = { _, _, _, _ ->
+                    throw java.net.UnknownHostException("offline.example.com")
+                },
+            ).getOrThrow()
+            val item = JSONArray(caught.json).getJSONObject(0)
+            assertEquals("/recovered", item.getString("path"))
+            assertTrue(item.getString("name").contains("offline.example.com"))
+
+            val failed = ExtensionJsRuntime.execute(
+                extension = propagateExt,
+                operation = "parseChapter",
+                argumentsJson = "[]",
+                testRequestOverride = { _, _, _, _ ->
+                    throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                        url = "https://example.com/chapter-1",
+                        host = "example.com",
+                        message = "Challenge required",
+                    )
+                },
+            )
+            assertTrue(failed.isFailure)
+            val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager
+                .findCloudflareChallenge(failed.exceptionOrNull())
+            assertTrue(cf != null)
+            assertEquals("https://example.com/chapter-1", cf?.url)
+
+            val wrapped = runCatching {
+                ExtensionJsRuntime.rethrowForRhino(java.net.UnknownHostException("dns-fail"))
+            }.exceptionOrNull()!!
+            val unwrapped = ExtensionJsRuntime.unwrapRhinoThrowable(wrapped)
+            assertTrue(unwrapped is java.net.UnknownHostException)
+            assertEquals("dns-fail", unwrapped.message)
+        } finally {
+            catchFile.delete()
+            propagateFile.delete()
+        }
+    }
+
 }
 

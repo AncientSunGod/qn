@@ -6,12 +6,14 @@ import com.lagradost.quicknovel.ErrorLoadingException
 import com.lagradost.quicknovel.HeadMainPageResponse
 import com.lagradost.quicknovel.LoadResponse
 import com.lagradost.quicknovel.MainAPI
+import com.lagradost.quicknovel.MainActivity
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.SearchResponse
 import com.lagradost.quicknovel.UserReview
 import com.lagradost.quicknovel.fixUrlNull
 import com.lagradost.quicknovel.network.CloudflareChallengeException
 import com.lagradost.quicknovel.network.CloudflareChallengeManager
+import com.lagradost.quicknovel.network.WebViewResolver
 import com.lagradost.quicknovel.network.isCloudflareChallengeResponse
 import com.lagradost.quicknovel.newChapterData
 import com.lagradost.quicknovel.newReview
@@ -19,10 +21,14 @@ import com.lagradost.quicknovel.newSearchResponse
 import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import com.lagradost.quicknovel.util.AppUtils.parseJson
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import kotlin.time.Duration.Companion.seconds
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
@@ -578,26 +584,32 @@ object FenrirRealProvider : MainAPI() {
         cachedTokenExpiresAtSec = if (exp > 0L) exp else (System.currentTimeMillis() / 1000L + 300L)
     }
 
+    private val silentResolveMutex = Mutex()
+
     private suspend fun mintReadToken(chapterId: String?, referer: String): Boolean {
         val payload = JSONObject().apply {
             if (!chapterId.isNullOrBlank()) put("chapter_id", chapterId)
         }.toString()
+        val browserUa = WebViewResolver.webViewUserAgent
+            ?: WebViewResolver.getWebViewUserAgent()
+            ?: com.lagradost.quicknovel.USER_AGENT
         val reqHeaders = buildMap {
+            put("User-Agent", browserUa)
             put("Content-Type", "application/json")
             put("Accept", "application/json")
+            put("Origin", mainUrl)
             put("Referer", referer)
             mergeSiteCookies("$mainUrl/api/read-token", activeReadToken())?.let { put("Cookie", it) }
         }
+        // Use MainActivity.app (no CloudflareKiller) so a Cap PoW 403 does not trigger
+        // a 22s CF-only WebView loop before we can try the chapter endpoint or Cap PoW.
         val res = runCatching {
-            app.post(
+            MainActivity.app.post(
                 "$mainUrl/api/read-token",
                 headers = reqHeaders,
                 requestBody = payload.toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()),
             )
-        }.getOrElse { error ->
-            if (CloudflareChallengeManager.findCloudflareChallenge(error) != null) throw error
-            return false
-        }
+        }.getOrNull() ?: return false
         captureTokenFromHeaders(res.headers)
         if (res.code !in 200..299) {
             cachedReadToken = null
@@ -609,12 +621,66 @@ object FenrirRealProvider : MainAPI() {
             val exp = obj.optLong("expires_at", 0L)
             cachedReadToken = tok
             cachedTokenExpiresAtSec = if (exp > 0L) exp else (System.currentTimeMillis() / 1000L + 300L)
+            runCatching {
+                android.webkit.CookieManager.getInstance()
+                    .setCookie("$mainUrl/", "fr_read=$tok; Path=/; Secure")
+            }
             true
         } else {
             cachedReadToken = null
             false
         }
     }
+
+    /**
+     * Runs one bounded silent WebView load on the chapter page so SvelteKit + Cap WASM PoW
+     * can mint `fr_read` and/or hydrate `<div id="reader-area-...">`.
+     */
+    private suspend fun resolveChapterViaWebView(baseChapterUrl: String): String? =
+        silentResolveMutex.withLock {
+            val utils = com.lagradost.quicknovel.network.utils.CookiesUtils
+            val beforeFrRead = runCatching { utils.getAllCookiesForUrl(baseChapterUrl)["fr_read"] }.getOrNull()
+            val waitScript = """
+                (function() {
+                  var deadline = Date.now() + 14000;
+                  function poll() {
+                    var ready = document.querySelector('[id^="reader-area-"] p, .reader-area p') !== null;
+                    if (ready || Date.now() >= deadline) {
+                      setTimeout(function() {
+                        var html = document.documentElement ? document.documentElement.outerHTML : '';
+                        if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                          NativeAndroid.onElementFound(html);
+                        }
+                      }, 350);
+                    } else {
+                      setTimeout(poll, 200);
+                    }
+                  }
+                  poll();
+                })();
+            """.trimIndent()
+            val resolvedPair = runCatching {
+                withTimeoutOrNull(18_000L) {
+                    WebViewResolver(scriptToFinish = waitScript).resolveUsingWebView(
+                        url = baseChapterUrl,
+                        maxTimeout = 16.seconds,
+                        requestCallBack = { req ->
+                            val nowCookies = runCatching { utils.getAllCookiesForUrl(req.url.toString()) }.getOrDefault(emptyMap())
+                            val nowFrRead = nowCookies["fr_read"]
+                            !nowFrRead.isNullOrBlank() && nowFrRead != beforeFrRead
+                        },
+                    )
+                }
+            }.getOrNull()
+            cachedReadToken = null
+            activeReadToken()
+            val html = resolvedPair?.first as? String
+            if (!html.isNullOrBlank() && !isFenrirVerificationHtml(html)) {
+                val parsed = parseFenrirHtmlChapterPage(Jsoup.parse(html))
+                if (!parsed.isNullOrBlank()) return@withLock parsed
+            }
+            null
+        }
 
     override suspend fun load(url: String): LoadResponse {
         val cleanUrl = url.substringBefore("?").substringBefore("#").trimEnd('/')
@@ -737,18 +803,15 @@ object FenrirRealProvider : MainAPI() {
             mergeSiteCookies("$mainUrl/api/new/v2/chapters", activeReadToken())?.let { put("Cookie", it) }
         }
 
-        // 1. Ensure read token via POST /api/read-token so encrypted chapters have valid fr_read session
-        if (activeReadToken() == null) {
-            mintReadToken(chapterRef, baseChapterUrl)
-        }
-
-        // 2. Try chapter REST API (/api/new/v2/chapters/{uuid-or-id})
-        if (chapterRef != null) {
+        suspend fun tryChapterApiOnce(): Pair<Boolean, String?> {
+            if (chapterRef == null) return false to null
             val chapterApiUrl = "$mainUrl/api/new/v2/chapters/$chapterRef"
             var apiRes = runCatching {
                 app.get(chapterApiUrl, headers = buildChapterHeaders())
             }.getOrElse { error ->
-                if (CloudflareChallengeManager.findCloudflareChallenge(error) != null) throw error
+                if (CloudflareChallengeManager.findCloudflareChallenge(error) != null) {
+                    return true to null
+                }
                 null
             }
             if (apiRes != null) {
@@ -766,57 +829,71 @@ object FenrirRealProvider : MainAPI() {
                 }
             }
 
-            if (apiRes != null) {
-                if (apiRes.code == 401 || apiRes.code == 403 || apiRes.code == 503 || isFenrirVerificationHtml(apiRes.text, apiRes.code)) {
-                    sawChallenge = true
-                } else {
-                    var parsedObj = runCatching { JSONObject(apiRes.text) }.getOrNull()
-                    var format = parsedObj?.optString("content_format").orEmpty().lowercase()
-                    if (format == "locked") {
-                        val lockedPrice = parsedObj?.optJSONObject("locked")?.optInt("price", 0) ?: 0
-                        val hasBought = !parsedObj?.optJSONObject("bought")?.optString("bought_at", "").isNullOrBlank()
-                        val bypass = parsedObj?.optBoolean("bypass", false) == true
-                        if (lockedPrice > 0 && !hasBought && !bypass) {
-                            throw ErrorLoadingException("This chapter is locked on Fenrir Realm.")
-                        }
-                        val remintTarget = parsedObj?.optString("remint_chapter_uuid", "")?.takeIf { it.isNotBlank() }
-                            ?: parsedObj?.optString("remint_chapter_id", "")?.takeIf { it.isNotBlank() }
-                            ?: chapterRef
-                        if (mintReadToken(remintTarget, baseChapterUrl)) {
-                            val retryRes = runCatching { app.get(chapterApiUrl, headers = buildChapterHeaders()) }.getOrNull()
-                            if (retryRes != null) {
-                                captureTokenFromHeaders(retryRes.headers)
-                                parsedObj = runCatching { JSONObject(retryRes.text) }.getOrNull()
-                                format = parsedObj?.optString("content_format").orEmpty().lowercase()
-                                parseFenrirApiChapterJson(retryRes.text, activeReadToken())?.let { return it }
-                            }
-                        }
-                        sawChallenge = true
-                    } else if (format == "encrypted") {
-                        val tok = activeReadToken()
-                        if (tok != null) {
-                            parseFenrirApiChapterJson(apiRes.text, tok)?.let { return it }
-                        }
-                        val remintTarget = parsedObj?.optString("remint_chapter_uuid", "")?.takeIf { it.isNotBlank() }
-                            ?: parsedObj?.optString("remint_chapter_id", "")?.takeIf { it.isNotBlank() }
-                            ?: chapterRef
-                        if (mintReadToken(remintTarget, baseChapterUrl)) {
-                            val retryRes = runCatching { app.get(chapterApiUrl, headers = buildChapterHeaders()) }.getOrNull()
-                            if (retryRes != null) {
-                                captureTokenFromHeaders(retryRes.headers)
-                                parseFenrirApiChapterJson(retryRes.text, activeReadToken())?.let { return it }
-                            }
-                        }
-                        sawChallenge = true
-                    } else {
-                        parseFenrirApiChapterJson(apiRes.text, activeReadToken())?.let { return it }
+            if (apiRes == null) return false to null
+            if (apiRes.code == 401 || apiRes.code == 403 || apiRes.code == 503 || isFenrirVerificationHtml(apiRes.text, apiRes.code)) {
+                return true to null
+            }
+
+            var parsedObj = runCatching { JSONObject(apiRes.text) }.getOrNull()
+            val format = parsedObj?.optString("content_format").orEmpty().lowercase()
+            if (format == "locked") {
+                val lockedPrice = parsedObj?.optJSONObject("locked")?.optInt("price", 0) ?: 0
+                val hasBought = !parsedObj?.optJSONObject("bought")?.optString("bought_at", "").isNullOrBlank()
+                val bypass = parsedObj?.optBoolean("bypass", false) == true
+                if (lockedPrice > 0 && !hasBought && !bypass) {
+                    throw ErrorLoadingException("This chapter is locked on Fenrir Realm.")
+                }
+                val remintTarget = parsedObj?.optString("remint_chapter_uuid", "")?.takeIf { it.isNotBlank() }
+                    ?: parsedObj?.optString("remint_chapter_id", "")?.takeIf { it.isNotBlank() }
+                    ?: chapterRef
+                if (mintReadToken(remintTarget, baseChapterUrl)) {
+                    val retryRes = runCatching { app.get(chapterApiUrl, headers = buildChapterHeaders()) }.getOrNull()
+                    if (retryRes != null) {
+                        captureTokenFromHeaders(retryRes.headers)
+                        parseFenrirApiChapterJson(retryRes.text, activeReadToken())?.let { return false to it }
                     }
                 }
+                return true to null
+            } else if (format == "encrypted") {
+                val tok = activeReadToken()
+                if (tok != null) {
+                    parseFenrirApiChapterJson(apiRes.text, tok)?.let { return false to it }
+                }
+                val remintTarget = parsedObj?.optString("remint_chapter_uuid", "")?.takeIf { it.isNotBlank() }
+                    ?: parsedObj?.optString("remint_chapter_id", "")?.takeIf { it.isNotBlank() }
+                    ?: chapterRef
+                if (mintReadToken(remintTarget, baseChapterUrl)) {
+                    val retryRes = runCatching { app.get(chapterApiUrl, headers = buildChapterHeaders()) }.getOrNull()
+                    if (retryRes != null) {
+                        captureTokenFromHeaders(retryRes.headers)
+                        parseFenrirApiChapterJson(retryRes.text, activeReadToken())?.let { return false to it }
+                    }
+                }
+                return true to null
+            } else {
+                parseFenrirApiChapterJson(apiRes.text, activeReadToken())?.let { return false to it }
+                return false to null
             }
         }
 
-        // Fast short-circuit if API already explicitly refused with Turnstile / 403
+        // 1. Try chapter REST API (reusing cached/CookieManager fr_read if present)
+        if (chapterRef != null) {
+            if (activeReadToken() == null) {
+                mintReadToken(chapterRef, baseChapterUrl)
+            }
+            val (apiChallenged, apiHtml) = tryChapterApiOnce()
+            if (!apiHtml.isNullOrBlank()) return apiHtml
+            if (apiChallenged) sawChallenge = true
+        }
+
+        // 2. If API was gated by Cap PoW / encrypted without fr_read, run one bounded silent WebView
+        // pass on the chapter page so SvelteKit + Cap WASM can mint fr_read and render content.
         if (sawChallenge) {
+            resolveChapterViaWebView(baseChapterUrl)?.let { return it }
+            if (chapterRef != null && activeReadToken() != null) {
+                val (_, retriedApiHtml) = tryChapterApiOnce()
+                if (!retriedApiHtml.isNullOrBlank()) return retriedApiHtml
+            }
             throw CloudflareChallengeException(
                 url = baseChapterUrl,
                 host = "fenrirealm.com",
@@ -859,6 +936,13 @@ object FenrirRealProvider : MainAPI() {
                     parseFenrirHtmlChapterPage(htmlRes.document)?.let { return it }
                 }
             }
+        }
+
+        // 5. Last resort silent WebView hydration before prompting the user
+        resolveChapterViaWebView(baseChapterUrl)?.let { return it }
+        if (chapterRef != null && activeReadToken() != null) {
+            val (_, retriedApiHtml) = tryChapterApiOnce()
+            if (!retriedApiHtml.isNullOrBlank()) return retriedApiHtml
         }
 
         if (sawChallenge) {

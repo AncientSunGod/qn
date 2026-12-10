@@ -333,7 +333,58 @@ class ExtensionMainAPI internal constructor(
 
     override suspend fun loadHtml(url: String): String? = withContext(Dispatchers.IO) {
         val path = extractPluginPath(url) ?: return@withContext null
-        val result = executeRequired("parseChapter", JSONArray().put(path))
+        val result = try {
+            executeRequired("parseChapter", JSONArray().put(path))
+        } catch (error: Throwable) {
+            val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error)
+            val needsChapterRecovery = cf != null &&
+                operationOverride == null &&
+                testFetchOverride == null &&
+                testRequestOverride == null &&
+                ExtensionHttpClient.isCloudflareRecoveryEnabled() &&
+                (
+                    cf.url.trimEnd('/') == mainUrl ||
+                        cf.url.contains("/api/", ignoreCase = true) ||
+                        cf.host.endsWith("fenrirealm.com", ignoreCase = true)
+                    )
+            if (!needsChapterRecovery) throw error
+
+            val chapterWebUrl = resolvePluginWebUrl(path) ?: cf!!.url
+            val recoveryAttempted = attemptChapterWebViewRecovery(chapterWebUrl)
+            if (recoveryAttempted) {
+                try {
+                    executeRequired("parseChapter", JSONArray().put(path))
+                } catch (retryError: Throwable) {
+                    val retryCf = com.lagradost.quicknovel.network.CloudflareChallengeManager
+                        .findCloudflareChallenge(retryError)
+                    if (retryCf != null && (retryCf.url.trimEnd('/') == mainUrl || retryCf.url.contains("/api/", ignoreCase = true))) {
+                        throw IllegalStateException(
+                            retryError.message ?: "LNReader extension '$name' failed during parseChapter.",
+                            com.lagradost.quicknovel.network.CloudflareChallengeException(
+                                url = chapterWebUrl,
+                                host = retryCf.host,
+                                message = retryCf.message ?: "Cloudflare verification required for ${retryCf.host}.",
+                                cause = retryCf.cause,
+                            ),
+                        )
+                    }
+                    throw retryError
+                }
+            } else {
+                if (cf!!.url.trimEnd('/') == mainUrl || cf.url.contains("/api/", ignoreCase = true)) {
+                    throw IllegalStateException(
+                        error.message ?: "LNReader extension '$name' failed during parseChapter.",
+                        com.lagradost.quicknovel.network.CloudflareChallengeException(
+                            url = chapterWebUrl,
+                            host = cf.host,
+                            message = cf.message ?: "Cloudflare verification required for ${cf.host}.",
+                            cause = cf.cause,
+                        ),
+                    )
+                }
+                throw error
+            }
+        }
         var html = runCatching { JSONTokener(result).nextValue() as? String }.getOrNull()
             ?: return@withContext null
 
@@ -444,6 +495,81 @@ class ExtensionMainAPI internal constructor(
         return result ?: throw IllegalStateException(
             "LNReader extension '$name' returned no result for $operation.",
         )
+    }
+
+    private fun resolvePluginWebUrl(pluginPath: String): String? {
+        val raw = runCatching {
+            execute("resolveUrl", JSONArray().put(pluginPath))
+                ?.let { JSONTokener(it).nextValue() as? String }
+        }.getOrNull()
+        val candidate = raw?.takeIf { it.isNotBlank() } ?: resolvePath(pluginPath)
+        return resolveHttpUrl(candidate)
+    }
+
+    private suspend fun attemptChapterWebViewRecovery(chapterWebUrl: String): Boolean {
+        val targetHost = runCatching { URI(chapterWebUrl).host }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return false
+        val isFenrirHost = targetHost.endsWith("fenrirealm.com", ignoreCase = true)
+        val cookiesBefore = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+            runCatching { android.webkit.CookieManager.getInstance().getCookie(chapterWebUrl).orEmpty() }.getOrDefault("")
+        )
+        val clearanceBefore = cookiesBefore["cf_clearance"]
+        val frReadBefore = cookiesBefore["fr_read"]
+        val waitScript = if (isFenrirHost) {
+            """
+                (function() {
+                  var deadline = Date.now() + 14000;
+                  function poll() {
+                    var ready = document.querySelector('[id^="reader-area-"] p, .reader-area p') !== null;
+                    if (ready || Date.now() >= deadline) {
+                      setTimeout(function() {
+                        var html = document.documentElement ? document.documentElement.outerHTML : '';
+                        if (typeof NativeAndroid !== 'undefined' && NativeAndroid.onElementFound) {
+                          NativeAndroid.onElementFound(html);
+                        }
+                      }, 350);
+                    } else {
+                      setTimeout(poll, 200);
+                    }
+                  }
+                  poll();
+                })();
+            """.trimIndent()
+        } else null
+        val session = runCatching {
+            com.lagradost.quicknovel.network.WebViewResolver(scriptToFinish = waitScript).resolveUsingWebView(
+                url = chapterWebUrl,
+                requestCallBack = { request ->
+                    if (!request.url.host.equals(targetHost, ignoreCase = true)) {
+                        false
+                    } else {
+                        val nowCookies = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+                            runCatching {
+                                val cm = android.webkit.CookieManager.getInstance()
+                                cm.getCookie(request.url.toString()).orEmpty() + ";" +
+                                    cm.getCookie(chapterWebUrl).orEmpty()
+                            }.getOrDefault("")
+                        )
+                        val nowClearance = nowCookies["cf_clearance"]
+                        val nowFrRead = nowCookies["fr_read"]
+                        (!nowClearance.isNullOrBlank() && nowClearance != clearanceBefore) ||
+                            (isFenrirHost && !nowFrRead.isNullOrBlank() && nowFrRead != frReadBefore)
+                    }
+                },
+                completionStabilityDelay = kotlin.time.Duration.parse("3s"),
+                maxTimeout = kotlin.time.Duration.parse("16s"),
+            )
+        }.getOrNull()
+        val cookiesAfter = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+            runCatching {
+                val cm = android.webkit.CookieManager.getInstance()
+                cm.flush()
+                cm.getCookie(chapterWebUrl).orEmpty()
+            }.getOrDefault("")
+        )
+        return session != null ||
+            (!cookiesAfter["cf_clearance"].isNullOrBlank() && cookiesAfter["cf_clearance"] != clearanceBefore) ||
+            (isFenrirHost && !cookiesAfter["fr_read"].isNullOrBlank() && cookiesAfter["fr_read"] != frReadBefore)
     }
 
     private fun resolvePath(path: String): String {

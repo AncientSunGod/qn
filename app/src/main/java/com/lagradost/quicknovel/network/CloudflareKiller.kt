@@ -71,7 +71,10 @@ internal fun isCloudflareChallengeResponse(
         lowerBody.contains("confirm you're human") ||
         lowerBody.contains("please complete the turnstile")
 
-    if (statusCode in setOf(403, 429, 503, 520) && (hasCloudflareHeaders || isChallengeBody)) {
+    if (statusCode in setOf(403, 503, 520) && (hasCloudflareHeaders || isChallengeBody)) {
+        return true
+    }
+    if (statusCode == 429 && isChallengeBody) {
         return true
     }
 
@@ -146,8 +149,13 @@ class CloudflareKiller : Interceptor {
         val finalResponse = chain.proceed(request)
         if (looksLikeCloudflareChallenge(finalResponse)) {
             finalResponse.close()
+            val recoveryUrl = resolveCloudflareRecoveryUrl(
+                requestUrl = url,
+                method = request.method,
+                referer = request.header("Referer"),
+            )
             throw CloudflareChallengeException(
-                url = url,
+                url = recoveryUrl,
                 host = host,
                 message = "Cloudflare verification required for $host. Tap 'Open verification' to continue.",
             )

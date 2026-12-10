@@ -194,7 +194,8 @@ object ExtensionHttpClient {
         // Retry at most once per extension request; never suppress a server denial.
         var webViewRecoveryAttempted = false
         var collapsedDoubleSlash = false
-        repeat(MAX_REDIRECTS + 3) { redirectIndex ->
+        var rateLimitRetries = 0
+        repeat(MAX_REDIRECTS + 6) { redirectIndex ->
             val connection = (URL(currentUrl).openConnection() as HttpURLConnection)
             try {
                 connection.instanceFollowRedirects = false
@@ -321,6 +322,15 @@ object ExtensionHttpClient {
                     cfRayHeader = connection.getHeaderField("CF-Ray"),
                     cfMitigatedHeader = connection.getHeaderField("cf-mitigated"),
                 )
+                if (status == 429 && !isCloudflareChallenge && rateLimitRetries < 2) {
+                    rateLimitRetries += 1
+                    val retryAfterSec = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    val delayMs = (retryAfterSec?.times(1000L) ?: (1500L * rateLimitRetries))
+                        .coerceIn(500L, 5000L)
+                    connection.disconnect()
+                    Thread.sleep(delayMs)
+                    return@repeat
+                }
                 if (isCloudflareChallenge &&
                     isCloudflareRecoveryEnabled() &&
                     !webViewRecoveryAttempted && allowedHosts != null
@@ -332,51 +342,7 @@ object ExtensionHttpClient {
                         method = currentMethod,
                         referer = callerReferer,
                     )
-                    val targetHost = URL(recoveryUrl).host
-                    val cookiesBeforeMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
-                        runCatching {
-                            val cm = CookieManager.getInstance()
-                            (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
-                        }.getOrDefault("")
-                    )
-                    val clearanceBefore = cookiesBeforeMap["cf_clearance"]
-                    val browserSession = runCatching {
-                        runBlocking {
-                            WebViewResolver().resolveUsingWebView(
-                                url = recoveryUrl,
-                                requestCallBack = { request ->
-                                    if (!request.url.host.equals(targetHost, ignoreCase = true)) {
-                                        false
-                                    } else {
-                                        val nowCookies = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
-                                            runCatching {
-                                                val cm = CookieManager.getInstance()
-                                                cm.getCookie(request.url.toString()).orEmpty() + ";" +
-                                                    cm.getCookie(recoveryUrl).orEmpty()
-                                            }.getOrDefault("")
-                                        )
-                                        val nowClearance = nowCookies["cf_clearance"]
-                                        !nowClearance.isNullOrBlank() && nowClearance != clearanceBefore
-                                    }
-                                },
-                                completionStabilityDelay = 4.seconds,
-                                maxTimeout = 18.seconds,
-                            )
-                        }
-                    }.getOrNull()
-                    val cookiesAfterMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
-                        runCatching {
-                            val cm = CookieManager.getInstance()
-                            cm.flush()
-                            (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
-                        }.getOrDefault("")
-                    )
-                    val clearanceAfter = cookiesAfterMap["cf_clearance"]
-                    val gainedClearanceCookie =
-                        (!clearanceAfter.isNullOrBlank() && clearanceAfter != clearanceBefore) ||
-                            (cookiesAfterMap.isNotEmpty() && cookiesAfterMap != cookiesBeforeMap)
-                    val browserSessionOpened = browserSession != null && gainedClearanceCookie
-                    if (browserSessionOpened) {
+                    if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
                         return@repeat
                     }
                 }
@@ -426,17 +392,47 @@ object ExtensionHttpClient {
                         key.lowercase(Locale.ROOT) to values.first().take(MAX_HEADER_VALUE_LENGTH)
                     }
                 val bodyText = decodeText(bodyBytes, responseEncoding, connection.contentType)
-                if (allowedHosts != null && com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
-                        statusCode = status,
-                        cfRay = responseHeaders["cf-ray"],
-                        server = responseHeaders["server"],
-                        cfMitigated = responseHeaders["cf-mitigated"],
-                        location = responseHeaders["location"],
-                        bodySample = bodyText.take(8192),
-                    )
+                val bodySample = bodyText.take(8192)
+                val isBodyChallenge = com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                    statusCode = status,
+                    cfRay = responseHeaders["cf-ray"],
+                    server = responseHeaders["server"],
+                    cfMitigated = responseHeaders["cf-mitigated"],
+                    location = responseHeaders["location"],
+                    bodySample = bodySample,
+                )
+                val isFenrirPowGate = requestHost.endsWith("fenrirealm.com", ignoreCase = true) &&
+                    status == 200 &&
+                    (
+                        (bodySample.contains("\"content_format\":\"locked\"", ignoreCase = true) &&
+                            bodySample.contains("\"price\":0")) ||
+                            (bodySample.contains("verifying access", ignoreCase = true) &&
+                                !bodySample.contains("reader-area", ignoreCase = true))
+                        )
+                if ((isBodyChallenge || isFenrirPowGate) &&
+                    isCloudflareRecoveryEnabled() &&
+                    !webViewRecoveryAttempted &&
+                    allowedHosts != null
                 ) {
+                    webViewRecoveryAttempted = true
+                    connection.disconnect()
+                    val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
+                        requestUrl = currentUrl,
+                        method = currentMethod,
+                        referer = callerReferer,
+                    )
+                    if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
+                        return@repeat
+                    }
+                }
+                if (allowedHosts != null && isBodyChallenge) {
+                    val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
+                        requestUrl = currentUrl,
+                        method = currentMethod,
+                        referer = callerReferer,
+                    )
                     throw com.lagradost.quicknovel.network.CloudflareChallengeException(
-                        url = currentUrl,
+                        url = recoveryUrl,
                         host = requestHost,
                         message = "Cloudflare verification required for $requestHost. Tap 'Open verification' to continue.",
                     )
@@ -457,6 +453,60 @@ object ExtensionHttpClient {
             }
         }
         throw IllegalStateException("Extension request could not be completed.")
+    }
+
+    private fun attemptWebViewSessionRecovery(currentUrl: String, recoveryUrl: String): Boolean {
+        val targetHost = runCatching { URL(recoveryUrl).host }.getOrNull() ?: return false
+        val isFenrirHost = targetHost.endsWith("fenrirealm.com", ignoreCase = true)
+        val cookiesBeforeMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+            runCatching {
+                val cm = CookieManager.getInstance()
+                (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
+            }.getOrDefault("")
+        )
+        val clearanceBefore = cookiesBeforeMap["cf_clearance"]
+        val frReadBefore = cookiesBeforeMap["fr_read"]
+        val browserSession = runCatching {
+            runBlocking {
+                WebViewResolver().resolveUsingWebView(
+                    url = recoveryUrl,
+                    requestCallBack = { request ->
+                        if (!request.url.host.equals(targetHost, ignoreCase = true)) {
+                            false
+                        } else {
+                            val nowCookies = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+                                runCatching {
+                                    val cm = CookieManager.getInstance()
+                                    cm.getCookie(request.url.toString()).orEmpty() + ";" +
+                                        cm.getCookie(recoveryUrl).orEmpty()
+                                }.getOrDefault("")
+                            )
+                            val nowClearance = nowCookies["cf_clearance"]
+                            val nowFrRead = nowCookies["fr_read"]
+                            val gainedClearance = !nowClearance.isNullOrBlank() && nowClearance != clearanceBefore
+                            val gainedFrRead = isFenrirHost && !nowFrRead.isNullOrBlank() && nowFrRead != frReadBefore
+                            gainedClearance || gainedFrRead
+                        }
+                    },
+                    completionStabilityDelay = 4.seconds,
+                    maxTimeout = 18.seconds,
+                )
+            }
+        }.getOrNull()
+        val cookiesAfterMap = com.lagradost.quicknovel.network.utils.CookiesUtils.parseCookieMap(
+            runCatching {
+                val cm = CookieManager.getInstance()
+                cm.flush()
+                (cm.getCookie(currentUrl).orEmpty() + ";" + cm.getCookie(recoveryUrl).orEmpty()).trim(';')
+            }.getOrDefault("")
+        )
+        val clearanceAfter = cookiesAfterMap["cf_clearance"]
+        val frReadAfter = cookiesAfterMap["fr_read"]
+        val gainedClearanceCookie =
+            (!clearanceAfter.isNullOrBlank() && clearanceAfter != clearanceBefore) ||
+                (isFenrirHost && !frReadAfter.isNullOrBlank() && frReadAfter != frReadBefore) ||
+                (cookiesAfterMap.isNotEmpty() && cookiesAfterMap != cookiesBeforeMap)
+        return browserSession != null && gainedClearanceCookie
     }
 
     private fun storeResponseCookies(connection: HttpURLConnection, url: String) {

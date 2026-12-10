@@ -3,6 +3,7 @@ package com.lagradost.quicknovel.extensions
 import com.lagradost.quicknovel.network.CloudflareChallengeException
 import com.lagradost.quicknovel.network.CloudflareChallengeManager
 import com.lagradost.quicknovel.network.isCloudflareChallengeResponse
+import com.lagradost.quicknovel.network.resolveCloudflareRecoveryUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -45,6 +46,66 @@ class CloudflareRecoveryPolicyTest {
     }
 
     @Test
+    fun treats429RateLimitAsNonChallengeUnlessChallengeSignaled() {
+        assertFalse(
+            isCloudflareChallengeResponse(
+                statusCode = 429,
+                cfRay = "ray-429",
+                server = "cloudflare",
+                cfMitigated = null,
+                location = null,
+                bodySample = """{"success":false,"error":"Too many requests"}""",
+            ),
+        )
+        assertTrue(
+            isCloudflareChallengeResponse(
+                statusCode = 429,
+                cfRay = "ray-429",
+                server = "cloudflare",
+                cfMitigated = "challenge",
+                location = null,
+                bodySample = "",
+            ),
+        )
+        assertTrue(
+            isCloudflareChallengeResponse(
+                statusCode = 429,
+                cfRay = "ray-429",
+                server = "cloudflare",
+                cfMitigated = null,
+                location = null,
+                bodySample = "<div class=\"cf-turnstile\"></div>",
+            ),
+        )
+    }
+
+    @Test
+    fun recoveryUrlResolutionPrefersChapterRefererOverApiEndpoint() {
+        val postApi = "https://wtr-lab.com/api/reader/get"
+        val chapterReferer = "https://wtr-lab.com/en/novel/122554/seriously/chapter-8"
+        assertEquals(
+            chapterReferer,
+            resolveCloudflareRecoveryUrl(postApi, "POST", chapterReferer),
+        )
+        assertEquals(
+            chapterReferer,
+            resolveExtensionCloudflareRecoveryUrl(postApi, "POST", chapterReferer),
+        )
+        assertEquals(
+            "https://wtr-lab.com/",
+            resolveCloudflareRecoveryUrl(postApi, "POST", "https://wtr-lab.com/api/other"),
+        )
+        assertEquals(
+            "https://wtr-lab.com/",
+            resolveExtensionCloudflareRecoveryUrl(postApi, "POST", null),
+        )
+        assertEquals(
+            chapterReferer,
+            resolveCloudflareRecoveryUrl(chapterReferer, "GET", null),
+        )
+    }
+
+    @Test
     fun findCloudflareChallengeHandlesNestedAndCyclicCauses() {
         val cf = CloudflareChallengeException(
             url = "https://wtr-lab.com/en/novel/1",
@@ -70,3 +131,4 @@ class CloudflareRecoveryPolicyTest {
         assertFalse(CloudflareChallengeManager.shouldAllowAutoPrompt(testHost))
     }
 }
+

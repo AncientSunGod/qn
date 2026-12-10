@@ -25,6 +25,7 @@ open class GalaxyNovelsAPI : MainAPI() {
     override val lang = "ar"
     override val iconId = R.drawable.icon_galaxynovels
     override val hasMainPage = true
+    override val usesCloudFlareKiller = true
     override val rateLimitTime = 500L
 
     override val orderBys = listOf(

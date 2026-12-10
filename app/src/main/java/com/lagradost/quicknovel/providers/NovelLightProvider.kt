@@ -28,14 +28,15 @@ object NovelLightProvider:  MainAPI() {
     override val iconBackgroundId = R.color.novelightColor
     override val hasMainPage = true
     override val hasReviews = true
-    fun baseHeaders(url:String = "") =
-        if(url.isNotEmpty())
-            mapOf(
-                "X-Requested-With" to "XMLHttpRequest",
-                "Referer" to url,
-                "Accept" to "application/json, text/javascript, */*; q=0.01"
-            )
-    else emptyMap()
+    override val usesCloudFlareKiller = true
+    fun baseHeaders(url: String = "") = buildMap {
+        put("User-Agent", com.lagradost.quicknovel.USER_AGENT)
+        if (url.isNotEmpty()) {
+            put("X-Requested-With", "XMLHttpRequest")
+            put("Referer", url)
+            put("Accept", "application/json, text/javascript, */*; q=0.01")
+        }
+    }
     override suspend fun loadMainPage(
         page: Int,
         mainCategory: String?,
@@ -44,7 +45,7 @@ object NovelLightProvider:  MainAPI() {
     ): HeadMainPageResponse
     {
         val url = "$mainUrl/catalog/?page=$page"
-        val document = app.get(url).document
+        val document = app.get(url, headers = baseHeaders()).document
 
         val returnValue = document.select("div.manga-grid-list > a").mapNotNull { card ->
             val href = fixUrlNull(card?.attr("href")) ?: return@mapNotNull null
@@ -84,7 +85,7 @@ object NovelLightProvider:  MainAPI() {
 
     override suspend fun load(url: String): LoadResponse
     {
-        val document = app.get(url).document
+        val document = app.get(url, headers = baseHeaders()).document
         val infoDiv = document.select("div.container > div.flex-content")
         val title = document.selectFirst("header h1")?.text() ?: throw ErrorLoadingException("Title not found")
 
@@ -152,7 +153,7 @@ object NovelLightProvider:  MainAPI() {
 
     override suspend fun search(query: String): List<SearchResponse> {
         val url = "$mainUrl/catalog/?search=${Uri.encode(query.trim()).replace("%20","+")}"
-        val document = app.get(url).document
+        val document = app.get(url, headers = baseHeaders()).document
 
         return document.select("div.manga-grid-list > a").mapNotNull { card ->
             val href = fixUrlNull(card?.attr("href")) ?: return@mapNotNull null

@@ -19,6 +19,32 @@ import com.lagradost.quicknovel.newStreamResponse
 import com.lagradost.quicknovel.setStatus
 import org.jsoup.nodes.Element
 
+internal fun buildWuxiaClickMainPageUrl(
+    mainUrl: String,
+    page: Int,
+    mainCategory: String?,
+    orderBy: String?,
+    tag: String?,
+): String {
+    val root = mainUrl.trimEnd('/')
+    if (mainCategory.isNullOrEmpty() && !tag.isNullOrEmpty()) {
+        return "$root/tag/$tag?page=$page&order_by=${orderBy.orEmpty()}"
+    }
+    if (!mainCategory.isNullOrEmpty() && tag.isNullOrEmpty()) {
+        return "$root/category/$mainCategory?page=$page&order_by=${orderBy.orEmpty()}"
+    }
+    val mappedSort = when (orderBy) {
+        "-num_of_chaps" -> "chapters"
+        "-rating" -> "rating"
+        "-name" -> "name"
+        "-created_at" -> "old"
+        "created_at" -> "newest"
+        null, "" -> "chapters"
+        else -> orderBy.removePrefix("-")
+    }
+    return "$root/browse?page=$page&sort=$mappedSort"
+}
+
 object WuxiaClickProvider : MainAPI() {
     override val name = "WuxiaClick"
     override val mainUrl = "https://wuxia.click"
@@ -303,11 +329,13 @@ object WuxiaClickProvider : MainAPI() {
         orderBy: String?,
         tag: String?
     ): HeadMainPageResponse {
-        val url = "$mainUrl/${
-            if (mainCategory.isNullOrEmpty() && !tag.isNullOrEmpty()) "tag/$tag"
-            else if (!mainCategory.isNullOrEmpty() && tag.isNullOrEmpty()) "category/$mainCategory"
-            else "search"
-        }?page=$page&order_by=${orderBy.orEmpty()}"
+        val url = buildWuxiaClickMainPageUrl(
+            mainUrl = mainUrl,
+            page = page,
+            mainCategory = mainCategory,
+            orderBy = orderBy,
+            tag = tag,
+        )
         val document = app.get(url).document
         return HeadMainPageResponse(url, parseTailwindOrMantineCards(document))
     }

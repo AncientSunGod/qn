@@ -267,4 +267,81 @@ class ReaderProgressTest {
         // Out-of-bounds first visible position falls back safely
         assertEquals(fallbackChapter, resolveActiveProgressChapterIndex(items, firstVisiblePosition = -1, fallbackChapterIndex = fallbackChapter))
     }
+
+    @Test
+    fun ttsScrollFollowSkipsOnlyWhenLockDisabledOrFingerDown() {
+        assertEquals(false, shouldSkipTtsAutoScroll(ttsLock = true, isUserTouchingReader = false))
+        assertEquals(true, shouldSkipTtsAutoScroll(ttsLock = true, isUserTouchingReader = true))
+        assertEquals(true, shouldSkipTtsAutoScroll(ttsLock = false, isUserTouchingReader = false))
+    }
+
+    @Test
+    fun ttsScrollDeltaKeepsActiveLineLockedAndAvoidsTallItemPingPong() {
+        val viewportTop = 100
+        val viewportBottom = 1900
+        val comfortMargin = 60
+        val anchorOffset = 360
+
+        // Inside safe region -> no scroll needed
+        assertEquals(
+            0,
+            computeTtsScrollDelta(
+                lineTop = 460,
+                lineBottom = 520,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+
+        // Line below comfort bottom -> advances downward to reading anchor
+        assertEquals(
+            1390,
+            computeTtsScrollDelta(
+                lineTop = 1850,
+                lineBottom = 1920,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+
+        // User scrolled down past the spoken line -> snaps back up to reading anchor
+        assertEquals(
+            -860,
+            computeTtsScrollDelta(
+                lineTop = -400,
+                lineBottom = -340,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+
+        // Extra-tall item -> clamps so top never goes above safeTop, and subsequent idle check returns 0
+        val firstClampDelta = computeTtsScrollDelta(
+            lineTop = 1800,
+            lineBottom = 3800,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            readingAnchorOffset = anchorOffset,
+        )
+        assertEquals(1640, firstClampDelta)
+        assertEquals(
+            0,
+            computeTtsScrollDelta(
+                lineTop = 1800 - firstClampDelta,
+                lineBottom = 3800 - firstClampDelta,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = anchorOffset,
+            ),
+        )
+    }
 }
+
