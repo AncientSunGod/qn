@@ -49,15 +49,26 @@ class DynamicInterceptor : Interceptor {
         val useCloudflare = request.header(DefaultImagesHeaders.useCloudflareKillerHeader.first) == "true"
         val useIgnore500 = request.header(DefaultImagesHeaders.useIgnore500Header.first) == "true"
 
-        val cleanRequest = request.newBuilder()
+        val cleanBuilder = request.newBuilder()
             .removeHeader(DefaultImagesHeaders.useCloudflareKillerHeader.first)
             .removeHeader(DefaultImagesHeaders.useIgnore500Header.first)
-            .build()
+        if (request.header("User-Agent").isNullOrBlank()) {
+            cleanBuilder.header("User-Agent", com.lagradost.quicknovel.USER_AGENT)
+        }
+        if (request.header("Accept").isNullOrBlank()) {
+            cleanBuilder.header("Accept", "image/avif,image/webp,image/apng,image/png,image/jpeg,*/*;q=0.8")
+        }
+        val cleanRequest = cleanBuilder.build()
 
-        val response = if (useCloudflare) {
-            cloudflareKiller.intercept(chain)
+        val initialResponse = chain.proceed(cleanRequest)
+        val response = if (useCloudflare && isChallengeResponse(initialResponse)) {
+            initialResponse.close()
+            val cleanChain = object : Interceptor.Chain by chain {
+                override fun request() = cleanRequest
+            }
+            cloudflareKiller.intercept(cleanChain)
         } else {
-            chain.proceed(cleanRequest)
+            initialResponse
         }
         return if (useIgnore500 && response.code == 500) {
             response.newBuilder()
@@ -67,6 +78,18 @@ class DynamicInterceptor : Interceptor {
         } else {
             response
         }
+    }
+
+    private fun isChallengeResponse(response: Response): Boolean {
+        val sample = runCatching { response.peekBody(1024 * 10).string() }.getOrDefault("")
+        return com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+            statusCode = response.code,
+            cfRay = response.header("cf-ray"),
+            server = response.header("server"),
+            cfMitigated = response.header("cf-mitigated"),
+            location = response.header("location"),
+            bodySample = sample,
+        )
     }
 }
 

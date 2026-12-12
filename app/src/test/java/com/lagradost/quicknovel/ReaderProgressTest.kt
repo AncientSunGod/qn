@@ -367,5 +367,87 @@ class ReaderProgressTest {
             ),
         )
     }
+
+    @Test
+    fun stickyTtsLockAnchorsAtCurrentLinePositionAndReanchorsAfterDrag() {
+        val viewportTop = 100
+        val viewportBottom = 1900
+        val comfortMargin = 60
+        val fallbackAnchorOffset = 360
+
+        // Starting TTS mid-screen sticks at lineTop (920) instead of dragging upward to 460
+        val initialLockTop = resolveTtsLockTargetTop(
+            currentLockTop = null,
+            lineTop = 920,
+            lineBottom = 980,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            fallbackAnchorOffset = fallbackAnchorOffset,
+        )
+        assertEquals(920, initialLockTop)
+        assertEquals(
+            0,
+            computeTtsScrollDelta(
+                lineTop = 920,
+                lineBottom = 980,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = initialLockTop - viewportTop,
+            ),
+        )
+
+        // Advancing to the next sentence keeps initialLockTop=920 sticky and scrolls text up by 60px
+        val nextLockTop = resolveTtsLockTargetTop(
+            currentLockTop = initialLockTop,
+            lineTop = 980,
+            lineBottom = 1040,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            fallbackAnchorOffset = fallbackAnchorOffset,
+        )
+        assertEquals(920, nextLockTop)
+        assertEquals(
+            60,
+            computeTtsScrollDelta(
+                lineTop = 980,
+                lineBottom = 1040,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                readingAnchorOffset = nextLockTop - viewportTop,
+            ),
+        )
+
+        // When spoken line is offscreen (above or below comfort window), falls back to fallbackAnchorOffset
+        assertEquals(
+            viewportTop + fallbackAnchorOffset,
+            resolveTtsLockTargetTop(
+                currentLockTop = null,
+                lineTop = -200,
+                lineBottom = -140,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                fallbackAnchorOffset = fallbackAnchorOffset,
+            ),
+        )
+
+        // After user drags (currentLockTop reset to null), new visible line position becomes the new lockTop
+        assertEquals(
+            1280,
+            resolveTtsLockTargetTop(
+                currentLockTop = null,
+                lineTop = 1280,
+                lineBottom = 1340,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                fallbackAnchorOffset = fallbackAnchorOffset,
+            ),
+        )
+    }
 }
 

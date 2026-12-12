@@ -237,12 +237,19 @@ fun throwableToMessage(throwable: Throwable): String {
         }
 
         is IllegalStateException -> {
-            val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: throwable.message?.takeIf { it.isNotBlank() }
-            if (msg != null && (msg.startsWith("LNReader extension") || msg.contains("Cloudflare", ignoreCase = true) || msg.contains("verification", ignoreCase = true))) {
-                msg
-            } else {
-                msg ?: safeFailMessage(throwable)
+            val cause = throwable.cause
+            when {
+                cause is UnknownHostException || cause is ConnectException ->
+                    throwable.message?.takeIf { it.isNotBlank() } ?: "Cannot connect to server, try again later."
+                cause is SocketTimeoutException ->
+                    throwable.message?.takeIf { it.isNotBlank() } ?: "Connection Timeout\nPlease try again later."
+                else -> {
+                    val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: throwable.message?.takeIf { it.isNotBlank() }
+                    msg?.replace(Regex("""\s*\((?:extension-call|qn-compatibility|extension-[^)]+)\.js#\d+\)"""), "")
+                        ?.trim()
+                        ?: safeFailMessage(throwable)
+                }
             }
         }
 

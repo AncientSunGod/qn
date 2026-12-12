@@ -212,6 +212,9 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                 val cfChallenge = remember(visibleError) {
                     com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(visibleError)
                 }
+                val errorMessage = remember(visibleError) {
+                    visibleError?.let { com.lagradost.quicknovel.mvvm.throwableToMessage(it) }
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
@@ -224,7 +227,7 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Text(
-                            text = visibleError?.message ?: "No novels found.",
+                            text = errorMessage ?: "No novels found.",
                             color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyLarge,
                             textAlign = TextAlign.Center,

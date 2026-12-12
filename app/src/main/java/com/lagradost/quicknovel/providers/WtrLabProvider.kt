@@ -163,6 +163,25 @@ internal fun escapeWtrLabHtmlText(text: String): String =
 internal fun escapeWtrLabHtmlAttr(text: String): String =
     escapeWtrLabHtmlText(text).replace("\"", "&quot;").replace("'", "&#39;")
 
+internal fun normalizeWtrLabImageUrl(
+    rawUrl: String?,
+    mainUrl: String = "https://wtr-lab.com",
+): String? {
+    val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        ?: return null
+    val rootUrl = mainUrl.trimEnd('/')
+    return when {
+        trimmed.startsWith("s3://", ignoreCase = true) -> {
+            val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+            "$rootUrl/api/v2/img?src=$encoded&w=600"
+        }
+        trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+        trimmed.startsWith("//") -> "https:$trimmed"
+        else -> "$rootUrl/${trimmed.trimStart('/')}"
+    }
+}
+
 internal fun parseWtrLabNextDataSeries(
     document: org.jsoup.nodes.Document,
     mainUrl: String = "https://wtr-lab.com",
@@ -196,12 +215,7 @@ internal fun parseWtrLabNextDataSeries(
             }
             val rawPoster = data?.optString("image", "")?.trim()?.takeIf { it.isNotBlank() && it != "null" }
                 ?: item.optString("image", "").trim().takeIf { it.isNotBlank() && it != "null" }
-            val fixedPoster = when {
-                rawPoster == null -> null
-                rawPoster.startsWith("http") -> rawPoster
-                rawPoster.startsWith("//") -> "https:$rawPoster"
-                else -> "$rootUrl/${rawPoster.trimStart('/')}"
-            }
+            val fixedPoster = normalizeWtrLabImageUrl(rawPoster, rootUrl)
             add(
                 SearchResponse(
                     name = title,
@@ -337,7 +351,12 @@ object WtrLabProvider : MainAPI() {
             val name = resolveWtrLabPlaceholderTokens(rawName)
             if (name.isBlank()) return@mapNotNull null
             newSearchResponse(name, href) {
-                posterUrl = fixUrlNull(
+                posterUrl = normalizeWtrLabImageUrl(
+                    select.selectFirst("a img, img")?.let { img ->
+                        img.attr("data-src").ifBlank { img.attr("src") }
+                    },
+                    mainUrl,
+                ) ?: fixUrlNull(
                     select.selectFirst("a img, img")?.let { img ->
                         img.attr("data-src").ifBlank { img.attr("src") }
                     }
@@ -473,7 +492,12 @@ object WtrLabProvider : MainAPI() {
             synopsis = (doc.selectFirst(".desc-wrap, .description")?.text()?.trim()?.takeIf { it.isNotBlank() }
                 ?: serieInnerData?.optString("description", "")?.trim()?.takeIf { it.isNotBlank() })
                 ?.let(::resolveWtrLabPlaceholderTokens)
-            posterUrl = fixUrlNull(
+            posterUrl = normalizeWtrLabImageUrl(
+                doc.selectFirst(".image-wrap > img")?.attr("src")?.takeIf { it.isNotBlank() }
+                    ?: doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
+                    ?: serieInnerData?.optString("image", "")?.takeIf { it.isNotBlank() },
+                mainUrl,
+            ) ?: fixUrlNull(
                 doc.selectFirst(".image-wrap > img")?.attr("src")?.takeIf { it.isNotBlank() }
                     ?: doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
                     ?: serieInnerData?.optString("image", "")?.takeIf { it.isNotBlank() }
@@ -525,7 +549,8 @@ object WtrLabProvider : MainAPI() {
                 name = title,
                 url = href
             ) {
-                posterUrl = fixUrlNull(item.innerData?.image)
+                posterUrl = normalizeWtrLabImageUrl(item.innerData?.image, mainUrl)
+                    ?: fixUrlNull(item.innerData?.image)
             }
         } ?: emptyList()
     }
@@ -627,8 +652,31 @@ object WtrLabProvider : MainAPI() {
             refererUrl = url,
             payloadJson = payloadJson,
         )
-        val rawBody = postRes.text
-        if (isWtrLabTurnstileChallengePayload(postRes.code, rawBody)) {
+        var rawBody = postRes.text
+        var effectiveStatus = postRes.code
+        if (isWtrLabTurnstileChallengePayload(effectiveStatus, rawBody) &&
+            com.lagradost.quicknovel.BaseApplication.context != null
+        ) {
+            val wvPost = com.lagradost.quicknovel.network.WebViewResolver.executeHttpViaWebView(
+                url = "$mainUrl/api/reader/get",
+                method = "POST",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "Content-Type" to "application/json",
+                ),
+                bodyBytes = payloadJson.toByteArray(Charsets.UTF_8),
+                recoveryUrl = url,
+            )
+            if (wvPost != null) {
+                val wvText = String(wvPost.bodyBytes, Charsets.UTF_8)
+                if (!isWtrLabTurnstileChallengePayload(wvPost.statusCode, wvText)) {
+                    com.lagradost.quicknovel.network.WebViewResolver.markHostRequiresWebViewFetch("wtr-lab.com")
+                    rawBody = wvText
+                    effectiveStatus = wvPost.statusCode
+                }
+            }
+        }
+        if (isWtrLabTurnstileChallengePayload(effectiveStatus, rawBody)) {
             throw com.lagradost.quicknovel.network.CloudflareChallengeException(
                 url = url,
                 host = "wtr-lab.com",
@@ -696,8 +744,8 @@ object WtrLabProvider : MainAPI() {
         val images = buildList {
             if (imagesArray != null) {
                 for (i in 0 until imagesArray.length()) {
-                    val img = imagesArray.optString(i, "").trim()
-                    if (img.isNotBlank() && img != "null") add(fixUrl(img))
+                    val img = normalizeWtrLabImageUrl(imagesArray.optString(i, ""), mainUrl)
+                    if (!img.isNullOrBlank()) add(img)
                 }
             }
         }

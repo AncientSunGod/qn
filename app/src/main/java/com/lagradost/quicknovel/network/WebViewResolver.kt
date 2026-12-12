@@ -1,6 +1,8 @@
 package com.lagradost.quicknovel.network
 
 import android.annotation.SuppressLint
+import android.os.Build
+import android.util.Base64
 import android.webkit.*
 import com.lagradost.quicknovel.mvvm.logError
 import com.lagradost.quicknovel.util.Coroutines.main
@@ -10,17 +12,36 @@ import com.lagradost.quicknovel.BaseApplication.Companion.context
 import com.lagradost.quicknovel.MainActivity.Companion.app
 import com.lagradost.quicknovel.network.utils.CookiesUtils
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URI
+import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
+
+data class WebViewFetchResult(
+    val url: String,
+    val statusCode: Int,
+    val statusText: String,
+    val contentType: String?,
+    val headers: Map<String, String>,
+    val bodyBytes: ByteArray,
+)
 
 /**
  * An OkHttp interceptor that uses a hidden WebView to solve Cloudflare challenges.
@@ -68,6 +89,24 @@ class WebViewResolver(
     }
 
     companion object {
+        private const val WEBVIEW_FETCH_HOST_TTL_MS = 15L * 60L * 1000L
+        private const val WARM_SESSION_IDLE_TTL_MS = 45_000L
+        private const val MAX_WEBVIEW_FETCH_BYTES = 8 * 1024 * 1024
+
+        private val webViewFetchHostExpiryMs = ConcurrentHashMap<String, Long>()
+        private val warmSessionMutex = Mutex()
+        private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+        private data class WarmWebViewSession(
+            val origin: String,
+            val webView: WebView,
+            val pendingCalls: ConcurrentHashMap<String, CompletableDeferred<WebViewFetchResult?>>,
+            var idleJob: Job? = null,
+        )
+
+        @Volatile
+        private var warmSession: WarmWebViewSession? = null
+
         /** Cache for the system WebView's default User-Agent. */
         var webViewUserAgent: String? = null
 
@@ -77,17 +116,429 @@ class WebViewResolver(
         /** Regex to parse Content-Type and Charset from HTTP headers. */
         val CONTENT_TYPE_REGEX = Regex("""(.*);(?:.*charset=(.*)(?:|;)|)""")
 
-        /** Lazily retrieves and caches the default User-Agent from a dummy WebView. */
+        private val companionBlockedTrackerHosts = setOf(
+            "google-analytics.com",
+            "googletagmanager.com",
+            "googlesyndication.com",
+            "doubleclick.net",
+            "adtrafficquality.google",
+            "sharethis.com",
+            "count-server.sharethis.com",
+            "fundingchoicesmessages.google.com"
+        )
+
+        private val companionBlacklistedExtensions = setOf(
+            "jpg", "png", "webp", "mpg", "mpeg", "jpeg", "webm",
+            "mp4", "mp3", "gifv", "flv", "asf", "mov", "mng",
+            "mkv", "ogg", "avi", "wav", "woff2", "woff", "ttf",
+            "css", "vtt", "srt", "ts", "gif"
+        )
+
+        private val forbiddenFetchHeaderNames = setOf(
+            "accept-charset", "accept-encoding", "access-control-request-headers",
+            "access-control-request-method", "connection", "content-length",
+            "cookie", "cookie2", "date", "dnt", "expect", "host", "keep-alive",
+            "origin", "referer", "referrer", "te", "trailer", "transfer-encoding",
+            "upgrade", "user-agent", "via"
+        )
+
+        private fun normalizeHostKey(host: String?): String? =
+            host?.trim()?.trimEnd('.')?.lowercase(Locale.ROOT)?.removePrefix("www.")?.takeIf { it.isNotEmpty() }
+
+        fun markHostRequiresWebViewFetch(host: String?, ttlMs: Long = WEBVIEW_FETCH_HOST_TTL_MS) {
+            val key = normalizeHostKey(host) ?: return
+            webViewFetchHostExpiryMs[key] = System.currentTimeMillis() + ttlMs
+        }
+
+        fun clearHostRequiresWebViewFetch(host: String?) {
+            val key = normalizeHostKey(host) ?: return
+            webViewFetchHostExpiryMs.remove(key)
+        }
+
+        fun shouldPreferWebViewFetch(host: String?, nowMs: Long = System.currentTimeMillis()): Boolean {
+            val key = normalizeHostKey(host) ?: return false
+            val expiry = webViewFetchHostExpiryMs[key] ?: return false
+            if (nowMs >= expiry) {
+                webViewFetchHostExpiryMs.remove(key, expiry)
+                return false
+            }
+            return true
+        }
+
+        internal fun clearWebViewFetchPreferencesForTest() {
+            webViewFetchHostExpiryMs.clear()
+        }
+
+        /** Lazily retrieves and caches the default WebView User-Agent without leaking a WebView instance. */
         @JvmName("getWebViewUserAgent1")
         fun getWebViewUserAgent(): String? {
             return webViewUserAgent ?: context?.let { ctx ->
-                runBlocking {
-                    mainWork {
-                        WebView(ctx).settings.userAgentString.also { userAgent ->
-                            webViewUserAgent = userAgent
+                runCatching {
+                    WebSettings.getDefaultUserAgent(ctx)
+                }.getOrNull()?.takeIf { it.isNotBlank() }?.also { userAgent ->
+                    webViewUserAgent = userAgent
+                } ?: runCatching {
+                    runBlocking {
+                        mainWork {
+                            val wv = WebView(ctx)
+                            try {
+                                wv.settings.userAgentString.also { ua -> webViewUserAgent = ua }
+                            } finally {
+                                wv.destroy()
+                            }
                         }
                     }
+                }.getOrNull()
+            }
+        }
+
+        private fun destroyWarmSessionLocked(session: WarmWebViewSession?) {
+            val target = session ?: return
+            if (warmSession === target) {
+                warmSession = null
+            }
+            target.idleJob?.cancel()
+            target.pendingCalls.values.forEach { it.complete(null) }
+            target.pendingCalls.clear()
+            warmScope.launch {
+                runCatching {
+                    target.webView.stopLoading()
+                    target.webView.destroy()
                 }
+            }
+        }
+
+        private fun scheduleIdleEviction(session: WarmWebViewSession) {
+            session.idleJob?.cancel()
+            session.idleJob = warmScope.launch {
+                delay(WARM_SESSION_IDLE_TTL_MS)
+                warmSessionMutex.withLock {
+                    if (warmSession === session) {
+                        destroyWarmSessionLocked(session)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Executes an HTTP request inside an in-app Chromium WebView via `window.fetch(...)`,
+         * inheriting Chromium's TLS/HTTP2 fingerprint, Partitioned cookies, and active origin
+         * session. Reuses a warm same-origin WebView briefly to avoid multi-second re-navigation.
+         */
+        @SuppressLint("SetJavaScriptEnabled")
+        suspend fun executeHttpViaWebView(
+            url: String,
+            method: String = "GET",
+            headers: Map<String, String> = emptyMap(),
+            bodyBytes: ByteArray? = null,
+            recoveryUrl: String? = null,
+            timeoutMs: Long = 16_000L,
+        ): WebViewFetchResult? {
+            val ctx = context ?: return null
+            val targetUri = runCatching { URI(url) }.getOrNull() ?: return null
+            val scheme = targetUri.scheme?.lowercase(Locale.ROOT)?.takeIf { it == "https" || it == "http" }
+                ?: return null
+            val targetHost = targetUri.host?.takeIf { it.isNotBlank() } ?: return null
+            val portPart = if (targetUri.port != -1) ":${targetUri.port}" else ""
+            val targetOrigin = "$scheme://$targetHost$portPart"
+            val navUrl = recoveryUrl?.takeIf {
+                val rUri = runCatching { URI(it) }.getOrNull()
+                rUri != null &&
+                    (rUri.scheme.equals("http", true) || rUri.scheme.equals("https", true)) &&
+                    rUri.host?.equals(targetHost, ignoreCase = true) == true
+            } ?: "$targetOrigin/"
+
+            return warmSessionMutex.withLock {
+                var active = warmSession
+                var needsFreshNavigation = active == null || !active.origin.equals(targetOrigin, ignoreCase = true)
+                if (!needsFreshNavigation && active != null) {
+                    val isAliveAndClear = withTimeoutOrNull(2_000L) {
+                        val readyDeferred = CompletableDeferred<Boolean>()
+                        main {
+                            runCatching {
+                                active!!.webView.evaluateJavascript(
+                                    """
+                                    (function() {
+                                      try {
+                                        var t = (document.title || '').toLowerCase();
+                                        var challenged = !!(
+                                          document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, [data-sitekey], iframe[src*="challenges.cloudflare.com"]') ||
+                                          t.indexOf('just a moment') !== -1 ||
+                                          t.indexOf('attention required') !== -1
+                                        );
+                                        var sameOrigin = window.location && window.location.origin && window.location.origin.toLowerCase() === ${JSONObject.quote(targetOrigin.lowercase(Locale.ROOT))};
+                                        return (!challenged && sameOrigin && document.readyState !== 'loading') ? 'OK' : 'STALE';
+                                      } catch (e) { return 'STALE'; }
+                                    })();
+                                    """.trimIndent()
+                                ) { raw ->
+                                    readyDeferred.complete(raw?.trim('"') == "OK")
+                                }
+                            }.onFailure { readyDeferred.complete(false) }
+                        }
+                        readyDeferred.await()
+                    } ?: false
+                    if (!isAliveAndClear) {
+                        needsFreshNavigation = true
+                    }
+                }
+
+                if (needsFreshNavigation) {
+                    destroyWarmSessionLocked(active)
+                    active = null
+                    val navReady = CompletableDeferred<Boolean>()
+                    val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<WebViewFetchResult?>>()
+                    val created = mainWork {
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.databaseEnabled = true
+                            settings.useWideViewPort = true
+                            settings.loadWithOverviewMode = true
+                            webViewUserAgent = settings.userAgentString
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        }
+                    }
+                    val newSession = WarmWebViewSession(
+                        origin = targetOrigin,
+                        webView = created,
+                        pendingCalls = pendingCalls,
+                    )
+                    mainWork {
+                        created.addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onSessionReady(state: String) {
+                                    navReady.complete(state == "CLEAR")
+                                }
+
+                                @JavascriptInterface
+                                fun onFetchResult(token: String, jsonText: String) {
+                                    val deferred = pendingCalls.remove(token) ?: return
+                                    val parsed = runCatching {
+                                        val obj = JSONObject(jsonText)
+                                        if (obj.optBoolean("error", false)) {
+                                            null
+                                        } else {
+                                            val respHeadersObj = obj.optJSONObject("headers") ?: JSONObject()
+                                            val respHeaders = buildMap {
+                                                val keys = respHeadersObj.keys()
+                                                while (keys.hasNext()) {
+                                                    val k = keys.next()
+                                                    put(k.lowercase(Locale.ROOT), respHeadersObj.optString(k, ""))
+                                                }
+                                            }
+                                            val b64 = obj.optString("bodyBase64", "")
+                                            val bytes = if (b64.isEmpty()) ByteArray(0) else Base64.decode(b64, Base64.DEFAULT)
+                                            WebViewFetchResult(
+                                                url = obj.optString("url", url).ifBlank { url },
+                                                statusCode = obj.optInt("status", 0),
+                                                statusText = obj.optString("statusText", ""),
+                                                contentType = respHeaders["content-type"],
+                                                headers = respHeaders,
+                                                bodyBytes = bytes,
+                                            )
+                                        }
+                                    }.getOrNull()
+                                    deferred.complete(parsed)
+                                }
+                            },
+                            "QNWebFetch",
+                        )
+
+                        created.webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): WebResourceResponse? {
+                                val reqUrl = request.url.toString()
+                                val reqHost = runCatching { URI(reqUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
+                                if (reqHost != null && companionBlockedTrackerHosts.any { reqHost == it || reqHost.endsWith(".$it") }) {
+                                    return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                                }
+                                if (request.isForMainFrame &&
+                                    !reqUrl.contains("/cdn-cgi/") &&
+                                    !reqUrl.contains("cloudflare")
+                                ) {
+                                    val browserHints = request.requestHeaders.filterKeys { key ->
+                                        val n = key.lowercase(Locale.ROOT)
+                                        n == "accept-language" || n.startsWith("sec-ch-ua")
+                                    }
+                                    if (!reqHost.isNullOrBlank() && browserHints.isNotEmpty()) {
+                                        capturedHeaders[reqHost] = browserHints
+                                    }
+                                }
+                                val path = runCatching { URI(reqUrl).path }.getOrNull().orEmpty()
+                                val ext = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
+                                if (ext in companionBlacklistedExtensions || reqUrl.endsWith("/favicon.ico") || reqUrl.startsWith("wss://")) {
+                                    return WebResourceResponse("image/png", null, null)
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
+
+                            override fun onPageFinished(view: WebView?, finishUrl: String?) {
+                                super.onPageFinished(view, finishUrl)
+                                if (finishUrl == null || navReady.isCompleted) return
+                                val top = view?.url
+                                if (!top.isNullOrBlank() && top != finishUrl) return
+                                view?.evaluateJavascript(
+                                    """
+                                    (function() {
+                                      if (window.__qnWarmPollStarted) return;
+                                      window.__qnWarmPollStarted = true;
+                                      var clearTicks = 0;
+                                      var checks = 0;
+                                      function tick() {
+                                        checks++;
+                                        var t = (document.title || '').toLowerCase();
+                                        var b = (document.body && document.body.innerText ? document.body.innerText.slice(0, 2000) : '').toLowerCase();
+                                        var challenged = !!(
+                                          document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, [data-sitekey], iframe[src*="challenges.cloudflare.com"]') ||
+                                          t.indexOf('just a moment') !== -1 ||
+                                          t.indexOf('attention required') !== -1 ||
+                                          b.indexOf('verifying access') !== -1 ||
+                                          b.indexOf("confirm you're human") !== -1 ||
+                                          b.indexOf('please complete the turnstile') !== -1
+                                        );
+                                        if (challenged) {
+                                          clearTicks = 0;
+                                          var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value
+                                            || document.querySelector('#cf-chl-widget-multi-token')?.value;
+                                          var btn = document.querySelector('#challenge-form button[type="submit"], .antibot-btn-success, #challenge-form input[type="submit"]');
+                                          if (cfToken && btn && !window.__qnWarmClicked) {
+                                            window.__qnWarmClicked = true;
+                                            btn.click();
+                                          }
+                                        } else if (document.readyState === 'complete') {
+                                          clearTicks++;
+                                          if (clearTicks >= 2) {
+                                            if (typeof QNWebFetch !== 'undefined' && QNWebFetch.onSessionReady) {
+                                              QNWebFetch.onSessionReady('CLEAR');
+                                            }
+                                            return;
+                                          }
+                                        }
+                                        if (checks < 28) setTimeout(tick, 450);
+                                        else if (typeof QNWebFetch !== 'undefined' && QNWebFetch.onSessionReady) {
+                                          QNWebFetch.onSessionReady('CHALLENGED');
+                                        }
+                                      }
+                                      setTimeout(tick, 250);
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
+
+                            @SuppressLint("NewApi")
+                            override fun onRenderProcessGone(
+                                view: WebView?,
+                                detail: RenderProcessGoneDetail?,
+                            ): Boolean {
+                                navReady.complete(false)
+                                destroyWarmSessionLocked(newSession)
+                                return true
+                            }
+                        }
+                        created.loadUrl(navUrl)
+                    }
+
+                    val cleared = withTimeoutOrNull(timeoutMs.coerceAtMost(14_000L)) {
+                        navReady.await()
+                    } ?: false
+                    if (!cleared) {
+                        destroyWarmSessionLocked(newSession)
+                        return@withLock null
+                    }
+                    warmSession = newSession
+                    active = newSession
+                }
+
+                val session = active ?: return@withLock null
+                scheduleIdleEviction(session)
+
+                val token = UUID.randomUUID().toString()
+                val fetchDeferred = CompletableDeferred<WebViewFetchResult?>()
+                session.pendingCalls[token] = fetchDeferred
+
+                val normalizedMethod = method.trim().uppercase(Locale.ROOT)
+                val fetchHeadersJson = JSONObject().apply {
+                    headers.forEach { (k, v) ->
+                        val lower = k.lowercase(Locale.ROOT)
+                        if (lower !in forbiddenFetchHeaderNames && !lower.startsWith("sec-") && !v.contains('\r') && !v.contains('\n')) {
+                            put(k, v)
+                        }
+                    }
+                }.toString()
+                val bodyB64 = bodyBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                val bodyLiteral = bodyB64?.let { JSONObject.quote(it) } ?: "null"
+
+                main {
+                    runCatching {
+                        session.webView.evaluateJavascript(
+                            """
+                            (function() {
+                              var token = ${JSONObject.quote(token)};
+                              var targetUrl = ${JSONObject.quote(url)};
+                              var method = ${JSONObject.quote(normalizedMethod)};
+                              var headers = $fetchHeadersJson;
+                              var bodyB64 = $bodyLiteral;
+                              function finishError(msg) {
+                                if (typeof QNWebFetch !== 'undefined' && QNWebFetch.onFetchResult) {
+                                  QNWebFetch.onFetchResult(token, JSON.stringify({ error: true, message: String(msg || '') }));
+                                }
+                              }
+                              try {
+                                var init = { method: method, credentials: 'include', headers: headers };
+                                if (bodyB64 !== null && method !== 'GET' && method !== 'HEAD') {
+                                  var bin = atob(bodyB64);
+                                  var bytes = new Uint8Array(bin.length);
+                                  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                                  init.body = bytes;
+                                }
+                                fetch(targetUrl, init).then(function(resp) {
+                                  return resp.arrayBuffer().then(function(buf) {
+                                    if (buf.byteLength > $MAX_WEBVIEW_FETCH_BYTES) {
+                                      finishError('Response too large');
+                                      return;
+                                    }
+                                    var u8 = new Uint8Array(buf);
+                                    var chunks = [];
+                                    for (var i = 0; i < u8.length; i += 8192) {
+                                      chunks.push(String.fromCharCode.apply(null, u8.subarray(i, Math.min(i + 8192, u8.length))));
+                                    }
+                                    var b64 = btoa(chunks.join(''));
+                                    var hdrs = {};
+                                    resp.headers.forEach(function(val, key) { hdrs[String(key).toLowerCase()] = String(val); });
+                                    QNWebFetch.onFetchResult(token, JSON.stringify({
+                                      error: false,
+                                      url: resp.url || targetUrl,
+                                      status: resp.status,
+                                      statusText: resp.statusText || String(resp.status),
+                                      headers: hdrs,
+                                      bodyBase64: b64
+                                    }));
+                                  });
+                                }).catch(finishError);
+                              } catch (e) {
+                                finishError(e);
+                              }
+                            })();
+                            """.trimIndent(),
+                            null
+                        )
+                    }.onFailure {
+                        session.pendingCalls.remove(token)
+                        fetchDeferred.complete(null)
+                    }
+                }
+
+                val fetched = withTimeoutOrNull(timeoutMs) {
+                    fetchDeferred.await()
+                }
+                session.pendingCalls.remove(token)
+                runCatching { CookieManager.getInstance().flush() }
+                fetched
             }
         }
     }
@@ -323,7 +774,10 @@ class WebViewResolver(
                                     function tryClick() {
                                         var isCloudflarePage = document.querySelector('#challenge-form') || 
                                                                document.querySelector('#challenge-running') ||
-                                                               document.querySelector('#cf-challenge-running');
+                                                               document.querySelector('#cf-challenge-running') ||
+                                                               document.querySelector('.cf-turnstile') ||
+                                                               document.querySelector('[data-sitekey]') ||
+                                                               document.querySelector('iframe[src*="challenges.cloudflare.com"]');
                                         if (!isCloudflarePage) return; 
                                         var cfToken = document.querySelector('[name="cf-turnstile-response"]')?.value 
                                                       || document.querySelector('#cf-chl-widget-multi-token')?.value;

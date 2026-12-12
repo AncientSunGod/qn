@@ -1,11 +1,18 @@
 package com.lagradost.quicknovel.extensions
 
 import android.webkit.CookieManager
+import com.lagradost.nicehttp.ignoreAllSSLErrors
 import com.lagradost.quicknovel.network.WebViewResolver
 import kotlinx.coroutines.runBlocking
+import okhttp3.ConnectionPool
+import okhttp3.Headers
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.URI
 import java.net.URL
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -38,14 +45,14 @@ internal fun resolveExtensionCloudflareRecoveryUrl(
     method: String,
     referer: String?,
 ): String {
-    val parsed = runCatching { java.net.URI(requestUrl) }.getOrNull() ?: return requestUrl
+    val parsed = runCatching { URI(requestUrl) }.getOrNull() ?: return requestUrl
     val path = parsed.rawPath.orEmpty()
     val needsHtmlPage = !method.equals("GET", ignoreCase = true) ||
         path.contains("/api/", ignoreCase = true)
     if (!needsHtmlPage) return requestUrl
 
     val safeReferer = referer?.trim()?.takeIf { candidate ->
-        val refUri = runCatching { java.net.URI(candidate) }.getOrNull() ?: return@takeIf false
+        val refUri = runCatching { URI(candidate) }.getOrNull() ?: return@takeIf false
         val schemeOk = refUri.scheme.equals("http", ignoreCase = true) ||
             refUri.scheme.equals("https", ignoreCase = true)
         schemeOk &&
@@ -93,12 +100,24 @@ object ExtensionHttpClient {
         val bodyBytes: ByteArray = body.toByteArray(Charsets.UTF_8),
     )
 
-    private const val CONNECT_TIMEOUT_MS = 10_000
-    private const val READ_TIMEOUT_MS = 15_000
+    private const val CONNECT_TIMEOUT_MS = 10_000L
+    private const val READ_TIMEOUT_MS = 15_000L
     private const val MAX_REDIRECTS = 5
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
     private const val MAX_REQUEST_BYTES = 256 * 1024
     private const val MAX_HEADER_VALUE_LENGTH = 2_000
+
+    private val sharedHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectionPool(ConnectionPool(16, 2, TimeUnit.MINUTES))
+            .connectTimeout(CONNECT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .writeTimeout(READ_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .ignoreAllSSLErrors()
+            .build()
+    }
 
     private val allowedRequestHeaders = setOf(
         "accept",
@@ -189,31 +208,44 @@ object ExtensionHttpClient {
             }
         }
 
-        // A few sites return 403 to a plain HTTP client but allow a real browser
-        // session after its normal page scripts and any interactive verification run.
-        // Retry at most once per extension request; never suppress a server denial.
+        val callerUa = headers.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
+            ?.trim()
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.contains('\r') &&
+                    !it.contains('\n') &&
+                    !it.contains("; wv", ignoreCase = true)
+            }
+            ?.take(MAX_HEADER_VALUE_LENGTH)
+
         var webViewRecoveryAttempted = false
         var collapsedDoubleSlash = false
         var rateLimitRetries = 0
         repeat(MAX_REDIRECTS + 6) { redirectIndex ->
-            val connection = (URL(currentUrl).openConnection() as HttpURLConnection)
-            try {
-                connection.instanceFollowRedirects = false
-                connection.requestMethod = currentMethod
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = READ_TIMEOUT_MS
-                val parsedUrl = URL(currentUrl)
-                val requestHost = parsedUrl.host.lowercase(Locale.ROOT)
-                val browserUserAgent = WebViewResolver.webViewUserAgent
-                    ?: runCatching { WebViewResolver.getWebViewUserAgent() }.getOrNull()
-                connection.setRequestProperty(
-                    "User-Agent",
-                    browserUserAgent?.takeIf { it.isNotBlank() }
-                        ?: com.lagradost.quicknovel.USER_AGENT
+            val parsedUrl = URL(currentUrl)
+            val requestHost = parsedUrl.host.lowercase(Locale.ROOT)
+            val webViewCookies = runCatching {
+                CookieManager.getInstance().getCookie(currentUrl)
+            }.getOrNull()
+            val hasWebViewBoundCookie = !webViewCookies.isNullOrBlank() && (
+                webViewCookies.contains("cf_clearance=", ignoreCase = true) ||
+                    webViewCookies.contains("fr_read=", ignoreCase = true)
                 )
-                // Reuse browser request hints captured from a prior in-app WebView
-                // session for this host. Explicit extension headers still take priority.
-                val browserHeaders = WebViewResolver.capturedHeaders[requestHost]
+
+            // Build headers consistent with either the active WebView clearance cookie or
+            // standard desktop Chrome TLS/HTTP2 identity. Sending `; wv` from Java's TLS stack
+            // without a WebView session triggers immediate WAF/Cloudflare rejections.
+            val effectiveUserAgent = if (hasWebViewBoundCookie) {
+                WebViewResolver.webViewUserAgent?.takeIf { it.isNotBlank() }
+                    ?: com.lagradost.quicknovel.USER_AGENT
+            } else {
+                callerUa ?: com.lagradost.quicknovel.USER_AGENT
+            }
+
+            val browserHeaders = if (hasWebViewBoundCookie) {
+                WebViewResolver.capturedHeaders[requestHost]
                     .orEmpty()
                     .filterKeys {
                         val normalized = it.lowercase(Locale.ROOT)
@@ -221,132 +253,189 @@ object ExtensionHttpClient {
                             normalized != "cookie" &&
                             normalized != "user-agent"
                     }
-                // CookieManager is authoritative; do not replace its live value with a stale captured header.
-                val effectiveHeaders = browserHeaders + safeHeaders
-                connection.setRequestProperty("Connection", "keep-alive")
-                // Send ordinary navigation context by default without polluting cross-origin API
-                // calls (such as translation endpoints) with a wrong same-target Origin header.
-                val requestOrigin = "${parsedUrl.protocol}://${parsedUrl.host}"
-                val callerReferer = effectiveHeaders.entries
-                    .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
-                    ?.value
-                val callerRefererOrigin = callerReferer?.let { ref ->
-                    runCatching { URL(ref).let { "${it.protocol}://${it.host}" } }.getOrNull()
-                }
-                val hasExplicitAccept = effectiveHeaders.keys.any { it.equals("Accept", ignoreCase = true) }
-                val hasExplicitOrigin = effectiveHeaders.keys.any { it.equals("Origin", ignoreCase = true) }
-                val hasExplicitCacheControl = effectiveHeaders.keys.any { it.equals("Cache-Control", ignoreCase = true) }
-                if (!hasExplicitAccept) {
-                    connection.setRequestProperty(
-                        "Accept",
-                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
-                    )
-                }
-                connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                if (callerReferer == null) {
-                    connection.setRequestProperty("Referer", "$requestOrigin/")
-                }
-                if (!hasExplicitOrigin && currentMethod != "GET" && currentMethod != "HEAD") {
-                    val derivedOrigin = when {
-                        callerRefererOrigin != null && !callerRefererOrigin.equals(requestOrigin, ignoreCase = true) ->
-                            callerRefererOrigin
-                        callerRefererOrigin == null || callerRefererOrigin.equals(requestOrigin, ignoreCase = true) ->
-                            requestOrigin
-                        else -> null
-                    }
-                    if (derivedOrigin != null && (currentMethod == "POST" || currentMethod == "PUT" || derivedOrigin.equals(requestOrigin, ignoreCase = true))) {
-                        connection.setRequestProperty("Origin", derivedOrigin)
-                    }
-                }
-                if (!hasExplicitCacheControl && (currentMethod == "GET" || currentMethod == "HEAD")) {
-                    connection.setRequestProperty("Cache-Control", "max-age=0")
-                }
-                // Reuse the app's normal WebView cookie jar so extensions can maintain
-                // ordinary site sessions across requests. This does not solve or bypass
-                // server-side access challenges; it only sends cookies already issued to
-                // the app and stores cookies returned by the server.
-                val webViewCookies = runCatching {
-                    CookieManager.getInstance().getCookie(currentUrl)
-                }.getOrNull()
-                if (!webViewCookies.isNullOrBlank() &&
-                    safeHeaders.keys.none { it.equals("Cookie", ignoreCase = true) }
-                ) {
-                    connection.setRequestProperty("Cookie", webViewCookies)
-                }
-                effectiveHeaders.forEach { (key, value) ->
-                    if (!value.contains('\r') && !value.contains('\n')) {
-                        connection.setRequestProperty(key, value)
-                    }
-                }
-                // Keep the request User-Agent identical to the Android WebView session.
-                // Some anti-bot cookies are bound to the browser fingerprint; allowing an
-                // extension's Node-style User-Agent to overwrite it breaks every retry.
-                connection.setRequestProperty(
-                    "User-Agent",
-                    browserUserAgent?.takeIf { it.isNotBlank() }
-                        ?: com.lagradost.quicknovel.USER_AGENT
-                )
-                if (currentMethod in setOf("POST", "PUT", "PATCH") || (currentMethod == "DELETE" && currentBody != null)) {
-                    connection.doOutput = true
-                    currentBody?.let { bytes ->
-                        connection.setFixedLengthStreamingMode(bytes.size)
-                        connection.outputStream.use { output -> output.write(bytes) }
-                    }
-                }
+            } else {
+                emptyMap()
+            }
 
-                val status = connection.responseCode
-                // Set-Cookie can arrive on 3xx redirects and 403 challenge responses too.
-                // Persist it before handling either branch so the next navigation/retry sees
-                // the complete session, not only cookies from successful 2xx responses.
-                storeResponseCookies(connection, currentUrl)
-                // Some extensions concatenate `site + "/_next/..."` or `path + "/chapter-1"` with
-                // extra slashes, producing `//` at the start or mid-path. Retry once collapsed on 404.
-                if (status == 404 && !collapsedDoubleSlash && parsedUrl.path.contains("//")) {
+            val effectiveHeaders = browserHeaders + safeHeaders
+            val requestOrigin = "${parsedUrl.protocol}://${parsedUrl.host}"
+            val callerReferer = effectiveHeaders.entries
+                .firstOrNull { it.key.equals("Referer", ignoreCase = true) }
+                ?.value
+            val callerRefererOrigin = callerReferer?.let { ref ->
+                runCatching { URL(ref).let { "${it.protocol}://${it.host}" } }.getOrNull()
+            }
+            val hasExplicitAccept = effectiveHeaders.keys.any { it.equals("Accept", ignoreCase = true) }
+            val hasExplicitAcceptLanguage = effectiveHeaders.keys.any { it.equals("Accept-Language", ignoreCase = true) }
+            val hasExplicitOrigin = effectiveHeaders.keys.any { it.equals("Origin", ignoreCase = true) }
+
+            val requestHeadersBuilder = Headers.Builder()
+            requestHeadersBuilder["User-Agent"] = effectiveUserAgent
+            if (!hasExplicitAccept) {
+                requestHeadersBuilder["Accept"] = defaultAcceptHeaderForUrl(parsedUrl, currentMethod)
+            }
+            if (!hasExplicitAcceptLanguage) {
+                requestHeadersBuilder["Accept-Language"] = "en-US,en;q=0.9"
+            }
+            if (callerReferer == null) {
+                requestHeadersBuilder["Referer"] = "$requestOrigin/"
+            }
+            if (!hasExplicitOrigin && currentMethod != "GET" && currentMethod != "HEAD") {
+                val derivedOrigin = when {
+                    callerRefererOrigin != null && !callerRefererOrigin.equals(requestOrigin, ignoreCase = true) ->
+                        callerRefererOrigin
+                    callerRefererOrigin == null || callerRefererOrigin.equals(requestOrigin, ignoreCase = true) ->
+                        requestOrigin
+                    else -> null
+                }
+                if (derivedOrigin != null && (currentMethod == "POST" || currentMethod == "PUT" || derivedOrigin.equals(requestOrigin, ignoreCase = true))) {
+                    requestHeadersBuilder["Origin"] = derivedOrigin
+                }
+            }
+            if (!webViewCookies.isNullOrBlank() &&
+                safeHeaders.keys.none { it.equals("Cookie", ignoreCase = true) }
+            ) {
+                requestHeadersBuilder["Cookie"] = webViewCookies
+            }
+            effectiveHeaders.forEach { (key, value) ->
+                if (!value.contains('\r') && !value.contains('\n')) {
+                    requestHeadersBuilder[key] = value
+                }
+            }
+
+            // Fast path: if this host recently required Chromium in-page fetch() (for example
+            // Cloudflare passed CLEAR inside WebView without issuing portable cookies), run inside
+            // the warm same-origin WebView session directly instead of hitting another 403.
+            val canUseWebViewBridge = allowedHosts != null &&
+                isCloudflareRecoveryEnabled() &&
+                com.lagradost.quicknovel.BaseApplication.context != null &&
+                !requestHost.endsWith("fenrirealm.com", ignoreCase = true)
+            if (canUseWebViewBridge &&
+                !webViewRecoveryAttempted &&
+                WebViewResolver.shouldPreferWebViewFetch(requestHost)
+            ) {
+                val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
+                    requestUrl = currentUrl,
+                    method = currentMethod,
+                    referer = callerReferer,
+                )
+                val wvResponse = executeViaWebViewBridge(
+                    url = currentUrl,
+                    method = currentMethod,
+                    headers = effectiveHeaders,
+                    bodyBytes = currentBody,
+                    recoveryUrl = recoveryUrl,
+                    responseEncoding = responseEncoding,
+                )
+                if (wvResponse != null) {
+                    val isWvChallenge = com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                        statusCode = wvResponse.statusCode,
+                        cfRay = wvResponse.headers["cf-ray"],
+                        server = wvResponse.headers["server"],
+                        cfMitigated = wvResponse.headers["cf-mitigated"],
+                        location = wvResponse.headers["location"],
+                        bodySample = wvResponse.body.take(8192),
+                    )
+                    if (!isWvChallenge && wvResponse.statusCode > 0) {
+                        return Result.success(wvResponse)
+                    }
+                    WebViewResolver.clearHostRequiresWebViewFetch(requestHost)
+                }
+            }
+
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .headers(requestHeadersBuilder.build())
+            val needsBody = currentMethod in setOf("POST", "PUT", "PATCH") ||
+                (currentMethod == "DELETE" && currentBody != null)
+            if (needsBody) {
+                val contentType = effectiveHeaders.entries
+                    .firstOrNull { it.key.equals("Content-Type", ignoreCase = true) }
+                    ?.value
+                    ?: "application/octet-stream"
+                val bytes = currentBody ?: ByteArray(0)
+                reqBuilder.method(currentMethod, bytes.toRequestBody(contentType.toMediaTypeOrNull()))
+            } else {
+                reqBuilder.method(currentMethod, null)
+            }
+
+            sharedHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                val status = response.code
+                val responseUrl = response.request.url.toString()
+                storeResponseCookies(response, currentUrl)
+
+                val currentPath = runCatching { URL(currentUrl).path }.getOrNull().orEmpty()
+                if (status == 404 && !collapsedDoubleSlash && currentPath.contains("//")) {
                     collapsedDoubleSlash = true
-                    val normalizedPath = parsedUrl.path.replace(Regex("/+"), "/")
-                        .let { if (it.startsWith("/")) it else "/$it" }
+                    val normalizedPath = collapseDuplicateSlashes(currentPath)
                     val queryPart = parsedUrl.query?.let { "?$it" }.orEmpty()
                     val portPart = if (parsedUrl.port != -1) ":${parsedUrl.port}" else ""
                     val fixedUrl = "${parsedUrl.protocol}://${parsedUrl.host}$portPart$normalizedPath$queryPart"
                     currentUrl = validateUrl(fixedUrl, allowedHosts)
                     return@repeat
                 }
-                // Cloudflare may surface a browser-verification failure as 520
-                // rather than 403. Give the same host-scoped WebView session recovery
-                // one bounded attempt; if the origin itself is unavailable, the 520
-                // response is returned unchanged after this attempt.
+
                 val isCloudflareChallenge = shouldAttemptCloudflareRecovery(
                     statusCode = status,
-                    serverHeader = connection.getHeaderField("Server"),
-                    cfRayHeader = connection.getHeaderField("CF-Ray"),
-                    cfMitigatedHeader = connection.getHeaderField("cf-mitigated"),
+                    serverHeader = response.header("Server"),
+                    cfRayHeader = response.header("CF-Ray"),
+                    cfMitigatedHeader = response.header("cf-mitigated"),
                 )
                 if (status == 429 && !isCloudflareChallenge && rateLimitRetries < 2) {
                     rateLimitRetries += 1
-                    val retryAfterSec = connection.getHeaderField("Retry-After")?.trim()?.toLongOrNull()
+                    val retryAfterSec = response.header("Retry-After")?.trim()?.toLongOrNull()
                     val delayMs = (retryAfterSec?.times(1000L) ?: (1500L * rateLimitRetries))
                         .coerceIn(500L, 5000L)
-                    connection.disconnect()
                     Thread.sleep(delayMs)
                     return@repeat
                 }
+
                 if (isCloudflareChallenge &&
                     isCloudflareRecoveryEnabled() &&
-                    !webViewRecoveryAttempted && allowedHosts != null
+                    !webViewRecoveryAttempted &&
+                    allowedHosts != null
                 ) {
                     webViewRecoveryAttempted = true
-                    connection.disconnect()
                     val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
                         requestUrl = currentUrl,
                         method = currentMethod,
                         referer = callerReferer,
                     )
-                    if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
+                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true)) {
+                        val wvResponse = executeViaWebViewBridge(
+                            url = currentUrl,
+                            method = currentMethod,
+                            headers = effectiveHeaders,
+                            bodyBytes = currentBody,
+                            recoveryUrl = recoveryUrl,
+                            responseEncoding = responseEncoding,
+                        )
+                        if (wvResponse != null) {
+                            val isWvChallenge = com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                                statusCode = wvResponse.statusCode,
+                                cfRay = wvResponse.headers["cf-ray"],
+                                server = wvResponse.headers["server"],
+                                cfMitigated = wvResponse.headers["cf-mitigated"],
+                                location = wvResponse.headers["location"],
+                                bodySample = wvResponse.body.take(8192),
+                            )
+                            if (!isWvChallenge && wvResponse.statusCode > 0) {
+                                WebViewResolver.markHostRequiresWebViewFetch(requestHost)
+                                return Result.success(wvResponse)
+                            }
+                        }
+                    } else if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
                         return@repeat
                     }
+                    throw com.lagradost.quicknovel.network.CloudflareChallengeException(
+                        url = recoveryUrl,
+                        host = requestHost,
+                        message = "Cloudflare verification required for $requestHost. Tap 'Open verification' to continue.",
+                    )
                 }
+
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
-                    val location = connection.getHeaderField("Location")
+                    val location = response.header("Location")
                         ?: throw IllegalStateException("Extension request returned a redirect without a location.")
                     if (redirectIndex >= MAX_REDIRECTS) {
                         throw IllegalStateException("Extension request exceeded the redirect limit.")
@@ -364,11 +453,11 @@ object ExtensionHttpClient {
                     return@repeat
                 }
 
-                val bodyBytes = if (currentMethod == "HEAD") {
+                val respBodyBytes = if (currentMethod == "HEAD") {
                     ByteArray(0)
                 } else {
-                    val stream = if (status >= 400) connection.errorStream else connection.inputStream
-                    stream?.use { input ->
+                    val bodyStream = response.body.byteStream()
+                    bodyStream.use { input ->
                         val output = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
                         var total = 0
@@ -385,12 +474,12 @@ object ExtensionHttpClient {
                     } ?: ByteArray(0)
                 }
 
-                val responseHeaders = connection.headerFields.entries
-                    .filter { it.key != null && it.value?.isNotEmpty() == true }
-                    .associate { (key, values) ->
-                        key.lowercase(Locale.ROOT) to values.first().take(MAX_HEADER_VALUE_LENGTH)
-                    }
-                val bodyText = decodeText(bodyBytes, responseEncoding, connection.contentType)
+                val contentType = response.header("Content-Type")
+                val responseHeaders = response.headers.names().associate { headerName ->
+                    headerName.lowercase(Locale.ROOT) to response.headers.values(headerName)
+                        .firstOrNull().orEmpty().take(MAX_HEADER_VALUE_LENGTH)
+                }
+                val bodyText = decodeText(respBodyBytes, responseEncoding, contentType)
                 val bodySample = bodyText.take(8192)
                 val isBodyChallenge = com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
                     statusCode = status,
@@ -414,13 +503,35 @@ object ExtensionHttpClient {
                     allowedHosts != null
                 ) {
                     webViewRecoveryAttempted = true
-                    connection.disconnect()
                     val recoveryUrl = resolveExtensionCloudflareRecoveryUrl(
                         requestUrl = currentUrl,
                         method = currentMethod,
                         referer = callerReferer,
                     )
-                    if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
+                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true)) {
+                        val wvResponse = executeViaWebViewBridge(
+                            url = currentUrl,
+                            method = currentMethod,
+                            headers = effectiveHeaders,
+                            bodyBytes = currentBody,
+                            recoveryUrl = recoveryUrl,
+                            responseEncoding = responseEncoding,
+                        )
+                        if (wvResponse != null) {
+                            val isWvChallenge = com.lagradost.quicknovel.network.isCloudflareChallengeResponse(
+                                statusCode = wvResponse.statusCode,
+                                cfRay = wvResponse.headers["cf-ray"],
+                                server = wvResponse.headers["server"],
+                                cfMitigated = wvResponse.headers["cf-mitigated"],
+                                location = wvResponse.headers["location"],
+                                bodySample = wvResponse.body.take(8192),
+                            )
+                            if (!isWvChallenge && wvResponse.statusCode > 0) {
+                                WebViewResolver.markHostRequiresWebViewFetch(requestHost)
+                                return Result.success(wvResponse)
+                            }
+                        }
+                    } else if (attemptWebViewSessionRecovery(currentUrl, recoveryUrl)) {
                         return@repeat
                     }
                 }
@@ -438,20 +549,61 @@ object ExtensionHttpClient {
                 }
                 return Result.success(
                     TextResponse(
-                        url = currentUrl,
+                        url = responseUrl,
                         statusCode = status,
-                        contentType = connection.contentType,
+                        contentType = contentType,
                         body = bodyText,
-                        statusText = connection.responseMessage.orEmpty(),
+                        statusText = response.message,
                         headers = responseHeaders,
-                        bodyBytes = bodyBytes,
+                        bodyBytes = respBodyBytes,
                     )
                 )
-            } finally {
-                connection.disconnect()
             }
         }
         throw IllegalStateException("Extension request could not be completed.")
+    }
+
+    private fun defaultAcceptHeaderForUrl(parsedUrl: URL, method: String): String {
+        val path = parsedUrl.path.orEmpty().lowercase(Locale.ROOT)
+        return when {
+            !method.equals("GET", ignoreCase = true) -> "application/json, text/plain, */*"
+            path.endsWith(".js") || path.endsWith(".mjs") -> "*/*"
+            path.endsWith(".json") || path.contains("/api/") || path.contains("/_next/data/") ->
+                "application/json, text/plain, */*"
+            else -> "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        }
+    }
+
+    private fun executeViaWebViewBridge(
+        url: String,
+        method: String,
+        headers: Map<String, String>,
+        bodyBytes: ByteArray?,
+        recoveryUrl: String,
+        responseEncoding: String?,
+    ): TextResponse? {
+        val wvResult = runCatching {
+            runBlocking {
+                WebViewResolver.executeHttpViaWebView(
+                    url = url,
+                    method = method,
+                    headers = headers,
+                    bodyBytes = bodyBytes,
+                    recoveryUrl = recoveryUrl,
+                    timeoutMs = 15_000L,
+                )
+            }
+        }.getOrNull() ?: return null
+        val text = decodeText(wvResult.bodyBytes, responseEncoding, wvResult.contentType)
+        return TextResponse(
+            url = wvResult.url,
+            statusCode = wvResult.statusCode,
+            contentType = wvResult.contentType,
+            body = text,
+            statusText = wvResult.statusText,
+            headers = wvResult.headers,
+            bodyBytes = wvResult.bodyBytes,
+        )
     }
 
     private fun attemptWebViewSessionRecovery(currentUrl: String, recoveryUrl: String): Boolean {
@@ -474,10 +626,15 @@ object ExtensionHttpClient {
                 var checks = 0;
                 function tick() {
                     checks++;
+                    var t = (document.title || '').toLowerCase();
+                    var b = (document.body && document.body.innerText ? document.body.innerText.slice(0, 2000) : '').toLowerCase();
                     var isChallenge = !!(
-                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]') ||
-                        (document.title || '').toLowerCase().indexOf('just a moment') !== -1 ||
-                        (document.title || '').toLowerCase().indexOf('attention required') !== -1
+                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, [data-sitekey], iframe[src*="challenges.cloudflare.com"]') ||
+                        t.indexOf('just a moment') !== -1 ||
+                        t.indexOf('attention required') !== -1 ||
+                        b.indexOf('verifying access') !== -1 ||
+                        b.indexOf("confirm you're human") !== -1 ||
+                        b.indexOf('please complete the turnstile') !== -1
                     );
                     if (isChallenge) {
                         clearTicks = 0;
@@ -550,16 +707,11 @@ object ExtensionHttpClient {
         return browserSession != null && (gainedClearanceCookie || loadedCleanPage)
     }
 
-    private fun storeResponseCookies(connection: HttpURLConnection, url: String) {
+    private fun storeResponseCookies(response: okhttp3.Response, url: String) {
         runCatching {
-            val cookies = connection.headerFields.entries
-                .filter { it.key.equals("Set-Cookie", ignoreCase = true) }
-                .flatMap { it.value.orEmpty() }
+            val cookies = response.headers("Set-Cookie")
             if (cookies.isNotEmpty()) {
                 val cookieManager = CookieManager.getInstance()
-                // Set all cookies before waiting, with one bounded overall timeout.
-                // A per-cookie wait could stall a provider for many seconds if a response
-                // contains a large number of Set-Cookie headers.
                 val stored = CountDownLatch(cookies.size)
                 cookies.forEach { cookie ->
                     cookieManager.setCookie(url, cookie) { stored.countDown() }
@@ -585,8 +737,38 @@ object ExtensionHttpClient {
         return String(bytes, charset)
     }
 
-    private fun validateUrl(value: String, allowedHosts: Set<String>? = null): String {
-        val parsed = URL(value)
+    internal fun collapseDuplicateSlashes(rawPath: String): String {
+        if (rawPath.isEmpty()) return ""
+        val collapsed = rawPath.replace(Regex("/+"), "/")
+        return if (collapsed.startsWith("/")) collapsed else "/$collapsed"
+    }
+
+    internal fun sanitizeUrlForUri(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val sanitized = StringBuilder(trimmed.length + 8)
+        for (ch in trimmed) {
+            when (ch) {
+                ' ' -> sanitized.append("%20")
+                '|' -> sanitized.append("%7C")
+                '[' -> sanitized.append("%5B")
+                ']' -> sanitized.append("%5D")
+                '{' -> sanitized.append("%7B")
+                '}' -> sanitized.append("%7D")
+                '^' -> sanitized.append("%5E")
+                '`' -> sanitized.append("%60")
+                '"' -> sanitized.append("%22")
+                '<' -> sanitized.append("%3C")
+                '>' -> sanitized.append("%3E")
+                '\\' -> sanitized.append("%5C")
+                else -> sanitized.append(ch)
+            }
+        }
+        return sanitized.toString()
+    }
+
+    internal fun validateUrl(value: String, allowedHosts: Set<String>? = null): String {
+        val safeInput = sanitizeUrlForUri(value)
+        val parsed = URL(safeInput)
         require(parsed.protocol == "https" || parsed.protocol == "http") {
             "Extension requests must use HTTP or HTTPS."
         }
@@ -622,7 +804,11 @@ object ExtensionHttpClient {
                 "Extension site resolves to a non-public network address."
             }
         }
-        return parsed.toURI().normalize().toString()
+        val uri = parsed.toURI().normalize()
+        val rawPath = uri.rawPath.orEmpty()
+        val normalizedPath = if (rawPath.contains("//")) collapseDuplicateSlashes(rawPath) else rawPath
+        val querySuffix = uri.rawQuery?.let { "?$it" }.orEmpty()
+        return URI("${uri.scheme}://${uri.rawAuthority}$normalizedPath$querySuffix").toString()
     }
 
     private val sharedMultiTenantSuffixes = setOf(

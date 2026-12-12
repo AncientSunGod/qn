@@ -142,5 +142,29 @@ class ProviderAndCookieFixesTest {
         assertEquals("Chapter 1", chapters[0].name)
         assertEquals("https://novelping.com/book/alpha/chapter-1", chapters[0].url)
     }
+
+    @Test
+    fun normalizeWtrLabImageUrlConvertsS3AndRelativeCoverUrls() {
+        assertNull(normalizeWtrLabImageUrl(null))
+        assertNull(normalizeWtrLabImageUrl("   "))
+        assertNull(normalizeWtrLabImageUrl("null"))
+
+        assertEquals(
+            "https://wtr-lab.com/api/v2/img?src=s3%3A%2F%2Fwtrimg%2Fseries%2Fcover.png&w=600",
+            normalizeWtrLabImageUrl("s3://wtrimg/series/cover.png"),
+        )
+        assertEquals(
+            "https://img.wtr-lab.com/cdn/cover.avif",
+            normalizeWtrLabImageUrl("//img.wtr-lab.com/cdn/cover.avif"),
+        )
+        assertEquals(
+            "https://wtr-lab.com/images/cover.jpg",
+            normalizeWtrLabImageUrl("/images/cover.jpg"),
+        )
+        assertEquals(
+            "https://wtr-lab.com/api/v2/img?src=abc&w=344",
+            normalizeWtrLabImageUrl("https://wtr-lab.com/api/v2/img?src=abc&w=344"),
+        )
+    }
 }
 

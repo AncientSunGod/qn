@@ -1689,5 +1689,77 @@ class ExtensionJsRuntimeTest {
         }
     }
 
+    @Test
+    fun validateUrlCollapsesDuplicateSlashesAndEncodesUnsafeCharacters() {
+        val collapsed = ExtensionHttpClient.validateUrl(
+            "https://wtr-lab.com//_next/static/chunks/main-123.js?v=1",
+            setOf("wtr-lab.com"),
+        )
+        assertEquals("https://wtr-lab.com/_next/static/chunks/main-123.js?v=1", collapsed)
+
+        val encoded = ExtensionHttpClient.validateUrl(
+            "https://example.org/search?q=hello world|test[1]{2}",
+            setOf("example.org"),
+        )
+        assertEquals("https://example.org/search?q=hello%20world%7Ctest%5B1%5D%7B2%7D", encoded)
+
+        val preserved = ExtensionHttpClient.validateUrl(
+            "https://example.org//api/v2/img?src=s3%3A%2F%2Fwtrimg%2Fa%20b.png",
+            setOf("example.org"),
+        )
+        assertEquals(
+            "https://example.org/api/v2/img?src=s3%3A%2F%2Fwtrimg%2Fa%20b.png",
+            preserved,
+        )
+    }
+
+    @Test
+    fun formatExtensionErrorMessageCleansRhinoNoiseAndDnsFailures() {
+        val dnsMsg = ExtensionJsRuntime.formatExtensionErrorMessage(
+            IllegalStateException("""InternalError: Unable to resolve host "daonovel.co": No address associated with hostname (extension-call.js#95)"""),
+        )
+        assertEquals(
+            "Cannot reach daonovel.co. Check your connection or the site URL.",
+            dnsMsg,
+        )
+
+        val pluginMsg = ExtensionJsRuntime.formatExtensionErrorMessage(
+            IllegalStateException("PluginError: Bright Novels: no page data (the layout may have changed). (extension-call.js#95)"),
+        )
+        assertEquals(
+            "PluginError: Bright Novels: no page data (the layout may have changed).",
+            pluginMsg,
+        )
+
+        val nativeDns = ExtensionJsRuntime.formatExtensionErrorMessage(
+            java.net.UnknownHostException("""Unable to resolve host "daonovel.co": No address associated with hostname"""),
+        )
+        assertEquals(
+            "Cannot reach daonovel.co. Check your connection or the site URL.",
+            nativeDns,
+        )
+    }
+
+    @Test
+    fun webViewFetchPreferenceRespectsTtlAndHostNormalization() {
+        com.lagradost.quicknovel.network.WebViewResolver.clearWebViewFetchPreferencesForTest()
+        try {
+            assertTrue(!com.lagradost.quicknovel.network.WebViewResolver.shouldPreferWebViewFetch("wtr-lab.com"))
+            com.lagradost.quicknovel.network.WebViewResolver.markHostRequiresWebViewFetch(
+                "WWW.WTR-LAB.COM.",
+                ttlMs = 60_000L,
+            )
+            val now = System.currentTimeMillis()
+            assertTrue(com.lagradost.quicknovel.network.WebViewResolver.shouldPreferWebViewFetch("wtr-lab.com", now + 10_000L))
+            assertTrue(!com.lagradost.quicknovel.network.WebViewResolver.shouldPreferWebViewFetch("wtr-lab.com", now + 120_000L))
+
+            com.lagradost.quicknovel.network.WebViewResolver.markHostRequiresWebViewFetch("example.org", ttlMs = 60_000L)
+            com.lagradost.quicknovel.network.WebViewResolver.clearHostRequiresWebViewFetch("example.org")
+            assertTrue(!com.lagradost.quicknovel.network.WebViewResolver.shouldPreferWebViewFetch("example.org"))
+        } finally {
+            com.lagradost.quicknovel.network.WebViewResolver.clearWebViewFetchPreferencesForTest()
+        }
+    }
+
 }
 

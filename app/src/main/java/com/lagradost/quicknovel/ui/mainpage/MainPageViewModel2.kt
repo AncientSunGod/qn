@@ -196,7 +196,7 @@ class MainPageViewModel2(
 
             val nextPage = from.page + 1
             val pageResult = try {
-                withTimeout(20_000L) {
+                withTimeout(30_000L) {
                     api.loadMainPageResult(
                         page = nextPage,
                         mainCategory = mainCategory?.second,

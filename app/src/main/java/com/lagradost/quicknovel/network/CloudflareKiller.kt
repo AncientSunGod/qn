@@ -14,6 +14,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.ResponseBody.Companion.toResponseBody
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
@@ -123,9 +125,12 @@ class CloudflareKiller : Interceptor {
                 function tick() {
                     checks++;
                     var isChallenge = !!(
-                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, iframe[src*="challenges.cloudflare.com"]') ||
+                        document.querySelector('#challenge-form, #challenge-running, #cf-challenge-running, .cf-turnstile, [data-sitekey], iframe[src*="challenges.cloudflare.com"]') ||
                         (document.title || '').toLowerCase().indexOf('just a moment') !== -1 ||
-                        (document.title || '').toLowerCase().indexOf('attention required') !== -1
+                        (document.title || '').toLowerCase().indexOf('attention required') !== -1 ||
+                        ((document.body && document.body.innerText ? document.body.innerText.slice(0, 1500) : '').toLowerCase().indexOf('verifying access') !== -1) ||
+                        ((document.body && document.body.innerText ? document.body.innerText.slice(0, 1500) : '').toLowerCase().indexOf("confirm you're human") !== -1) ||
+                        ((document.body && document.body.innerText ? document.body.innerText.slice(0, 1500) : '').toLowerCase().indexOf('please complete the turnstile') !== -1)
                     );
                     if (isChallenge) {
                         clearTicks = 0;
@@ -163,10 +168,23 @@ class CloudflareKiller : Interceptor {
         val url = request.url.toString()
         val host = request.url.host
 
-        // If we already have cookies in CookieManager (e.g. cf_clearance, fr_read, or session
-        // cookies from the integrated in-app browser) or a captured WebView UA, replay with browser fingerprint.
+        if (com.lagradost.quicknovel.BaseApplication.context != null &&
+            WebViewResolver.shouldPreferWebViewFetch(host) &&
+            !host.endsWith("fenrirealm.com", ignoreCase = true)
+        ) {
+            executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
+                if (!looksLikeCloudflareChallenge(wvResponse)) {
+                    return@runBlocking wvResponse
+                }
+                wvResponse.close()
+                WebViewResolver.clearHostRequiresWebViewFetch(host)
+            }
+        }
+
+        // Only replay browser fingerprint/cookies ahead of the first attempt when we have real
+        // captured cookies for this host; never leak `; wv` User-Agent on clean hosts.
         val initialCookies = savedCookies[host]?.takeIf { it.isNotEmpty() } ?: getAllCookiesForUrl(url)
-        if (initialCookies.isNotEmpty() || WebViewResolver.webViewUserAgent != null) {
+        if (initialCookies.isNotEmpty()) {
             val response = proceed(request, initialCookies)
             if (!looksLikeCloudflareChallenge(response)) return@runBlocking response
 
@@ -207,16 +225,39 @@ class CloudflareKiller : Interceptor {
                 }
                 bypassResponse.close()
             }
+
+            if (com.lagradost.quicknovel.BaseApplication.context != null &&
+                !host.endsWith("fenrirealm.com", ignoreCase = true)
+            ) {
+                executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
+                    if (!looksLikeCloudflareChallenge(wvResponse)) {
+                        WebViewResolver.markHostRequiresWebViewFetch(host)
+                        return@runBlocking wvResponse
+                    }
+                    wvResponse.close()
+                }
+            }
         }
 
         val latestCookies = savedCookies[host]?.takeIf { it.isNotEmpty() } ?: getAllCookiesForUrl(url)
-        val finalResponse = if (latestCookies.isNotEmpty() || WebViewResolver.webViewUserAgent != null) {
+        val finalResponse = if (latestCookies.isNotEmpty()) {
             proceed(request, latestCookies)
         } else {
             chain.proceed(request)
         }
         if (looksLikeCloudflareChallenge(finalResponse)) {
             finalResponse.close()
+            if (com.lagradost.quicknovel.BaseApplication.context != null &&
+                !host.endsWith("fenrirealm.com", ignoreCase = true)
+            ) {
+                executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
+                    if (!looksLikeCloudflareChallenge(wvResponse)) {
+                        WebViewResolver.markHostRequiresWebViewFetch(host)
+                        return@runBlocking wvResponse
+                    }
+                    wvResponse.close()
+                }
+            }
             val recoveryUrl = resolveCloudflareRecoveryUrl(
                 requestUrl = url,
                 method = request.method,
@@ -229,6 +270,51 @@ class CloudflareKiller : Interceptor {
             )
         }
         return@runBlocking finalResponse
+    }
+
+    private suspend fun executeViaWebViewAsOkHttpResponse(request: Request): Response? {
+        val url = request.url.toString()
+        val recoveryUrl = resolveCloudflareRecoveryUrl(
+            requestUrl = url,
+            method = request.method,
+            referer = request.header("Referer"),
+        )
+        val headerMap = buildMap<String, String> {
+            request.headers.forEach { (k, v) -> put(k, v) }
+        }
+        val bodyBytes = request.body?.let { body ->
+            runCatching {
+                val buffer = okio.Buffer()
+                body.writeTo(buffer)
+                buffer.readByteArray()
+            }.getOrNull()
+        }
+        val wvResult = WebViewResolver.executeHttpViaWebView(
+            url = url,
+            method = request.method,
+            headers = headerMap,
+            bodyBytes = bodyBytes,
+            recoveryUrl = recoveryUrl,
+        ) ?: return null
+
+        val builder = Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_2)
+            .code(wvResult.statusCode)
+            .message(wvResult.statusText.ifBlank { wvResult.statusCode.toString() })
+        wvResult.headers.forEach { (k, v) ->
+            if (!k.equals("content-encoding", ignoreCase = true) &&
+                !k.equals("content-length", ignoreCase = true) &&
+                !k.equals("transfer-encoding", ignoreCase = true)
+            ) {
+                builder.addHeader(k, v)
+            }
+        }
+        val mediaType = wvResult.contentType
+            ?.let { runCatching { it.toMediaTypeOrNull() }.getOrNull() }
+            ?: "text/html; charset=utf-8".toMediaTypeOrNull()
+        val responseBody = wvResult.bodyBytes.toResponseBody(mediaType)
+        return builder.body(responseBody).build()
     }
 
     private fun looksLikeCloudflareChallenge(response: Response): Boolean {
@@ -247,15 +333,34 @@ class CloudflareKiller : Interceptor {
     }
 
     /**
-     * Reconstructs the request to mirror a real browser's identity
-     * This clones the WebView's header order and Client Hints to bypass bot detection
+     * Reconstructs the request to mirror the captured WebView session when CF/session
+     * clearance cookies exist, without overwriting API/image Accept headers or forcing
+     * `; wv` User-Agent when no clearance cookie is present.
      */
     private suspend fun proceed(request: Request, cookiesMap: Map<String, String>): Response {
         val host = request.url.host
-        val ua = WebViewResolver.webViewUserAgent
-            ?: WebViewResolver.getWebViewUserAgent()
-            ?: USER_AGENT
-        val captured = WebViewResolver.capturedHeaders[host.lowercase()] ?: emptyMap()
+        val requestCookies = request.headers.values("Cookie")
+            .flatMap { header -> CookiesUtils.parseCookieMap(header).entries }
+            .associate { it.key to it.value }
+        val finalCookies = (cookiesMap + requestCookies).filter {
+            it.key.isNotBlank() && it.value.isNotBlank()
+        }
+        val hasClearanceCookie = finalCookies.containsKey("cf_clearance") ||
+            finalCookies.containsKey("fr_read")
+
+        val ua = if (hasClearanceCookie) {
+            WebViewResolver.webViewUserAgent
+                ?: WebViewResolver.getWebViewUserAgent()
+                ?: request.header("User-Agent")
+                ?: USER_AGENT
+        } else {
+            request.header("User-Agent") ?: USER_AGENT
+        }
+        val captured = if (hasClearanceCookie) {
+            WebViewResolver.capturedHeaders[host.lowercase()] ?: emptyMap()
+        } else {
+            emptyMap()
+        }
 
         val builder = Headers.Builder()
         captured.filter { it.key.lowercase().startsWith("sec-ch-ua") }.forEach { (k, v) ->
@@ -267,9 +372,23 @@ class CloudflareKiller : Interceptor {
             }
         }
         builder.add("User-Agent", ua)
-        val acceptHeader = request.header("Accept")
-            ?: captured["Accept"]
-            ?: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7"
+
+        val encodedPath = request.url.encodedPath.lowercase()
+        val defaultAccept = when {
+            encodedPath.contains("/api/v2/img") ||
+                encodedPath.endsWith(".png") ||
+                encodedPath.endsWith(".jpg") ||
+                encodedPath.endsWith(".jpeg") ||
+                encodedPath.endsWith(".webp") ||
+                encodedPath.endsWith(".avif") ||
+                encodedPath.endsWith(".gif") ->
+                "image/avif,image/webp,image/apng,image/png,image/jpeg,*/*;q=0.8"
+            encodedPath.contains("/api/") || encodedPath.endsWith(".json") ->
+                "application/json, text/plain, */*"
+            else ->
+                "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
+        }
+        val acceptHeader = request.header("Accept") ?: defaultAccept
         builder.add("Accept", acceptHeader)
 
         val explicitOrigin = request.header("Origin")
@@ -284,20 +403,16 @@ class CloudflareKiller : Interceptor {
         captured.filter { it.key.lowercase().startsWith("sec-fetch-") }.forEach { (k, v) ->
             builder.add(k, v)
         }
-        val referer = request.header("Referer") ?: captured["Referer"]
-            ?: "${request.url.scheme}://${request.url.host}/"
-        builder.add("Referer", referer)
+        val referer = request.header("Referer")
+            ?: captured["Referer"]
+            ?: if (defaultAccept.startsWith("text/html")) "${request.url.scheme}://${request.url.host}/" else null
+        if (!referer.isNullOrBlank()) {
+            builder.add("Referer", referer)
+        }
         builder.add(
             "Accept-Language",
             request.header("Accept-Language") ?: captured["Accept-Language"] ?: "en-US,en;q=0.9",
         )
-
-        val requestCookies = request.headers.values("Cookie")
-            .flatMap { header -> CookiesUtils.parseCookieMap(header).entries }
-            .associate { it.key to it.value }
-        val finalCookies = (cookiesMap + requestCookies).filter {
-            it.key.isNotBlank() && it.value.isNotBlank()
-        }
 
         if (finalCookies.isNotEmpty()) {
             builder.add("Cookie", finalCookies.toCookieString())

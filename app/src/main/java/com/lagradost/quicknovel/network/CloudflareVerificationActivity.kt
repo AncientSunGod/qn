@@ -649,10 +649,17 @@ class CloudflareVerificationActivity : AppCompatActivity() {
                 doneButton.text = getString(R.string.done_and_retry)
             } else if (readyByCookies || (cleanState == "CLEAR" && settledAfterHydration && !isFenrir)) {
                 verifiedResult = true
+                if (!hasCfClearance && !isFenrir) {
+                    WebViewResolver.markHostRequiresWebViewFetch(hostNow)
+                }
                 statusContainer.visibility = View.VISIBLE
                 statusContainer.setBackgroundColor(Color.parseColor("#1D3B2A"))
                 statusView.setTextColor(Color.parseColor("#D4F5DF"))
-                statusView.text = "Session cookies saved for $hostNow. Tap Done & Retry."
+                statusView.text = if (readyByCookies) {
+                    "Session cookies saved for $hostNow. Tap Done & Retry."
+                } else {
+                    "Browser session verified for $hostNow. Tap Done & Retry."
+                }
                 doneButton.text = "${getString(R.string.done_and_retry)} ✓"
             }
         }

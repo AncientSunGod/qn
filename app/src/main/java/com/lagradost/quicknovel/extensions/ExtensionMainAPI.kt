@@ -337,19 +337,32 @@ class ExtensionMainAPI internal constructor(
             executeRequired("parseChapter", JSONArray().put(path))
         } catch (error: Throwable) {
             val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(error)
-            val needsChapterRecovery = cf != null &&
+            val canAttemptDomRecovery = cf != null &&
                 operationOverride == null &&
                 testFetchOverride == null &&
                 testRequestOverride == null &&
                 ExtensionHttpClient.isCloudflareRecoveryEnabled() &&
                 (
-                    cf.url.trimEnd('/') == mainUrl ||
-                        cf.url.contains("/api/", ignoreCase = true) ||
-                        cf.host.endsWith("fenrirealm.com", ignoreCase = true)
+                    cf.host.endsWith("fenrirealm.com", ignoreCase = true) ||
+                        testWebviewOverride != null
                     )
-            if (!needsChapterRecovery) throw error
+            if (cf == null) throw error
+            val chapterWebUrl = resolvePluginWebUrl(path) ?: cf.url
+            if (!canAttemptDomRecovery) {
+                if (chapterWebUrl != cf.url && (cf.url.trimEnd('/') == mainUrl || cf.url.contains("/api/", ignoreCase = true))) {
+                    throw IllegalStateException(
+                        error.message ?: "LNReader extension '$name' failed during parseChapter.",
+                        com.lagradost.quicknovel.network.CloudflareChallengeException(
+                            url = chapterWebUrl,
+                            host = cf.host,
+                            message = cf.message ?: "Cloudflare verification required for ${cf.host}.",
+                            cause = cf.cause,
+                        ),
+                    )
+                }
+                throw error
+            }
 
-            val chapterWebUrl = resolvePluginWebUrl(path) ?: cf!!.url
             val recoveryAttempted = attemptChapterWebViewRecovery(chapterWebUrl)
             if (recoveryAttempted) {
                 try {
@@ -371,7 +384,7 @@ class ExtensionMainAPI internal constructor(
                     throw retryError
                 }
             } else {
-                if (cf!!.url.trimEnd('/') == mainUrl || cf.url.contains("/api/", ignoreCase = true)) {
+                if (cf.url.trimEnd('/') == mainUrl || cf.url.contains("/api/", ignoreCase = true)) {
                     throw IllegalStateException(
                         error.message ?: "LNReader extension '$name' failed during parseChapter.",
                         com.lagradost.quicknovel.network.CloudflareChallengeException(
@@ -459,35 +472,36 @@ class ExtensionMainAPI internal constructor(
                 testRequestOverride = testRequestOverride,
                 testWebviewOverride = testWebviewOverride,
             ).getOrElse { error ->
-                val msg = error.message ?: error.javaClass.simpleName
+                val rawMsg = error.message ?: error.javaClass.simpleName
+                val cleanMsg = ExtensionJsRuntime.formatExtensionErrorMessage(error)
                 val directCf = com.lagradost.quicknovel.network.CloudflareChallengeManager
                     .findCloudflareChallenge(error)
                 val challengeCause = directCf ?: if (
-                    msg.contains("Cloudflare protection", ignoreCase = true) ||
-                    msg.contains("Cloudflare is blocking", ignoreCase = true) ||
-                    msg.contains("Captcha error, please open in webview", ignoreCase = true) ||
-                    msg.contains("open the plugin in WebView", ignoreCase = true) ||
-                    msg.contains("open this chapter in WebView", ignoreCase = true) ||
-                    msg.contains("Verify in WebView", ignoreCase = true) ||
-                    msg.contains("Turnstile", ignoreCase = true) ||
-                    msg.contains("verification required", ignoreCase = true) ||
-                    msg.contains("fr_read", ignoreCase = true) ||
-                    msg.contains("cf-mitigated", ignoreCase = true) ||
-                    msg.contains("Confirm you're human", ignoreCase = true) ||
-                    msg.contains("Verifying access", ignoreCase = true)
+                    rawMsg.contains("Cloudflare protection", ignoreCase = true) ||
+                    rawMsg.contains("Cloudflare is blocking", ignoreCase = true) ||
+                    rawMsg.contains("Captcha error, please open in webview", ignoreCase = true) ||
+                    rawMsg.contains("open the plugin in WebView", ignoreCase = true) ||
+                    rawMsg.contains("open this chapter in WebView", ignoreCase = true) ||
+                    rawMsg.contains("Verify in WebView", ignoreCase = true) ||
+                    rawMsg.contains("Turnstile", ignoreCase = true) ||
+                    rawMsg.contains("verification required", ignoreCase = true) ||
+                    rawMsg.contains("fr_read", ignoreCase = true) ||
+                    rawMsg.contains("cf-mitigated", ignoreCase = true) ||
+                    rawMsg.contains("Confirm you're human", ignoreCase = true) ||
+                    rawMsg.contains("Verifying access", ignoreCase = true)
                 ) {
                     val host = runCatching { URI(extension.site).host.orEmpty() }.getOrDefault("")
                     com.lagradost.quicknovel.network.CloudflareChallengeException(
                         url = extension.site,
                         host = host,
-                        message = msg,
+                        message = cleanMsg,
                         cause = error,
                     )
                 } else {
                     error
                 }
                 throw IllegalStateException(
-                    "LNReader extension '$name' failed during $operation: $msg",
+                    "LNReader extension '$name' failed during $operation: $cleanMsg",
                     challengeCause,
                 )
             }.json
@@ -639,7 +653,9 @@ class ExtensionMainAPI internal constructor(
         val rawPath = uri.rawPath ?: return url
         if (!rawPath.contains("//")) return url
         val collapsedPath = rawPath.replace(Regex("/+"), "/")
-        URI(uri.scheme, uri.rawAuthority, collapsedPath, uri.rawQuery, uri.rawFragment).toString()
+        val querySuffix = uri.rawQuery?.let { "?$it" }.orEmpty()
+        val fragmentSuffix = uri.rawFragment?.let { "#$it" }.orEmpty()
+        URI("${uri.scheme}://${uri.rawAuthority}$collapsedPath$querySuffix$fragmentSuffix").toString()
     }.getOrDefault(url)
 
     private fun internalUrl(realUrl: String, pluginPath: String): String {

@@ -115,6 +115,7 @@ object ExtensionJsRuntime {
         while (depth++ < 8) {
             current = when (current) {
                 is org.mozilla.javascript.WrappedException -> current.wrappedException ?: break
+                is org.mozilla.javascript.EcmaError -> current.cause ?: break
                 is org.mozilla.javascript.JavaScriptException -> {
                     val value = current.value
                     when {
@@ -137,6 +138,66 @@ object ExtensionJsRuntime {
             }
         }
         return current
+    }
+
+    private val RHINO_LOCATION_SUFFIX_REGEX =
+        Regex("""\s*\((?:extension-call|qn-compatibility|extension-[^)]+)\.js#\d+\)\s*$""")
+    private val RHINO_PREFIX_REGEX = Regex("""^(?:InternalError|Error):\s*""")
+    private val UNABLE_TO_RESOLVE_HOST_REGEX =
+        Regex("""Unable to resolve host "([^"]+)"""")
+
+    internal fun formatExtensionErrorMessage(error: Throwable): String {
+        var cur: Throwable? = error
+        var depth = 0
+        while (cur != null && depth++ < 8) {
+            when (cur) {
+                is java.net.UnknownHostException -> {
+                    val host = UNABLE_TO_RESOLVE_HOST_REGEX.find(cur.message.orEmpty())
+                        ?.groupValues?.getOrNull(1)
+                        ?.takeIf { it.isNotBlank() }
+                    return if (host != null) {
+                        "Cannot reach $host. Check your connection or the site URL."
+                    } else {
+                        "Cannot reach host. Check your connection or the site URL."
+                    }
+                }
+                is java.net.ConnectException ->
+                    return "Could not connect to server. Please try again."
+                is java.net.SocketTimeoutException ->
+                    return "Connection timed out. Please try again."
+            }
+            cur = cur.cause
+        }
+
+        val raw = (error as? org.mozilla.javascript.EcmaError)?.let { ecma ->
+            val msg = ecma.errorMessage.orEmpty()
+            val errName = ecma.name.orEmpty()
+            if (errName.equals("InternalError", ignoreCase = true) ||
+                errName.equals("Error", ignoreCase = true)
+            ) {
+                msg
+            } else {
+                "$errName: $msg"
+            }
+        } ?: (error.message ?: error.javaClass.simpleName)
+
+        val cleaned = raw
+            .replace(RHINO_LOCATION_SUFFIX_REGEX, "")
+            .replace(RHINO_PREFIX_REGEX, "")
+            .trim()
+
+        UNABLE_TO_RESOLVE_HOST_REGEX.find(cleaned)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { host ->
+            return "Cannot reach $host. Check your connection or the site URL."
+        }
+        if (cleaned.contains("failed to connect to", ignoreCase = true) ||
+            cleaned.contains("Connection refused", ignoreCase = true)
+        ) {
+            return "Could not connect to server. Please try again."
+        }
+        if (cleaned.contains("timed out", ignoreCase = true)) {
+            return "Connection timed out. Please try again."
+        }
+        return cleaned.ifBlank { error.javaClass.simpleName }
     }
 
     private const val MAX_SOURCE_BYTES = 8 * 1024 * 1024
@@ -224,6 +285,7 @@ object ExtensionJsRuntime {
         }
         val factory = BudgetedContextFactory(instructionLimit, operation)
         val capturedCloudflareChallenge = java.util.concurrent.atomic.AtomicReference<CloudflareChallengeException?>(null)
+        val capturedNetworkError = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
         val output = try {
             factory.call { cx ->
             cx.optimizationLevel = -1
@@ -322,6 +384,7 @@ object ExtensionJsRuntime {
                                 capturedCloudflareChallenge.compareAndSet(null, cf)
                                 throw org.mozilla.javascript.WrappedException(cf)
                             }
+                            capturedNetworkError.set(error)
                             rethrowForRhino(error)
                         }
                     ).also { fetched ->
@@ -2542,6 +2605,15 @@ object ExtensionJsRuntime {
             val cf = com.lagradost.quicknovel.network.CloudflareChallengeManager.findCloudflareChallenge(unwrapped)
                 ?: capturedCloudflareChallenge.get()
             if (cf != null) throw cf
+            if (unwrapped is org.mozilla.javascript.EcmaError) {
+                val netErr = capturedNetworkError.get()
+                val netMsg = netErr?.message
+                if (netErr != null && !netMsg.isNullOrBlank() &&
+                    unwrapped.errorMessage.orEmpty().contains(netMsg)
+                ) {
+                    throw netErr
+                }
+            }
             throw unwrapped
         }
         val capturedChallenge = capturedCloudflareChallenge.get()

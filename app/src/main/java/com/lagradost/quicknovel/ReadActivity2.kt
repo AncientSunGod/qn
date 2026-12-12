@@ -107,6 +107,28 @@ internal fun shouldSkipTtsAutoScroll(
     return !ttsLock || isUserTouchingReader
 }
 
+internal fun resolveTtsLockTargetTop(
+    currentLockTop: Int?,
+    lineTop: Int,
+    lineBottom: Int,
+    viewportTop: Int,
+    viewportBottom: Int,
+    comfortMargin: Int,
+    fallbackAnchorOffset: Int,
+): Int {
+    val safeTop = viewportTop + comfortMargin
+    val safeBottom = viewportBottom - comfortMargin
+    val lineHeight = (lineBottom - lineTop).coerceAtLeast(0)
+    val maxAnchorTop = (safeBottom - lineHeight).coerceAtLeast(safeTop)
+    if (currentLockTop != null) {
+        return currentLockTop.coerceIn(safeTop, maxAnchorTop)
+    }
+    if (lineTop in safeTop..maxAnchorTop) {
+        return lineTop
+    }
+    return (viewportTop + fallbackAnchorOffset).coerceIn(safeTop, maxAnchorTop)
+}
+
 internal fun computeTtsScrollDelta(
     lineTop: Int,
     lineBottom: Int,
@@ -749,6 +771,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
     var lockTop: Int? = null
     var lockBottom: Int? = null
     var currentScroll: Int = 0
+    private var needsTtsResyncAfterDrag: Boolean = false
 
     private fun updateTTSLine(line: TTSHelper.TTSLine?, depth: Int = 0) {
         textAdapter.updateTTSLine(line)
@@ -768,7 +791,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
         val viewportBottom = getBottomY()
         val comfortMargin = 20.toPx
         val viewportHeight = (viewportBottom - viewportTop).coerceAtLeast(1)
-        val readingAnchorOffset = (viewportHeight * 0.24f).roundToInt().coerceIn(comfortMargin, 120.toPx)
+        val fallbackAnchorOffset = (viewportHeight * 0.24f).roundToInt().coerceIn(comfortMargin, 120.toPx)
 
         val lines = getAllLines()
         postLines(lines)
@@ -778,8 +801,8 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             lines.firstOrNull { it.index == line.index && it.startChar <= line.endChar && line.endChar <= it.endChar }
 
         if (top == null || bottom == null) {
-            lockTop = null
-            lockBottom = null
+            val savedOffset = lockTop?.let { (it - viewportTop).coerceAtLeast(comfortMargin) }
+                ?: fallbackAnchorOffset
 
             val innerIndex = viewModel.innerCharToIndex(line.index, line.startChar) ?: return
             val adapterPosition =
@@ -797,7 +820,7 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             }
 
             if (depth < 4) {
-                textLayoutManager.scrollToPositionWithOffset(adapterPosition, readingAnchorOffset)
+                textLayoutManager.scrollToPositionWithOffset(adapterPosition, savedOffset)
                 binding.realText.post {
                     if (shouldSkipTtsAutoScroll(viewModel.ttsLock, isUserTouchingReader)) return@post
                     val refreshedLines = getAllLines()
@@ -805,7 +828,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                         it.index == line.index && it.endChar > line.startChar
                     }
                     if (matchedLine != null) {
-                        val lineOffset = matchedLine.top - (getTopY() + readingAnchorOffset)
+                        val targetOffset = lockTop?.let { (it - getTopY()).coerceAtLeast(comfortMargin) }
+                            ?: fallbackAnchorOffset
+                        val lineOffset = matchedLine.top - (getTopY() + targetOffset)
                         if ((lineOffset > 0 && binding.realText.canScrollVertically(1)) ||
                             (lineOffset < 0 && binding.realText.canScrollVertically(-1))
                         ) {
@@ -818,8 +843,17 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             return
         }
 
-        lockTop = null
-        lockBottom = null
+        val targetTop = resolveTtsLockTargetTop(
+            currentLockTop = lockTop,
+            lineTop = top.top,
+            lineBottom = bottom.bottom,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            fallbackAnchorOffset = fallbackAnchorOffset,
+        )
+        lockTop = targetTop
+        lockBottom = targetTop + (bottom.bottom - top.top)
 
         val delta = computeTtsScrollDelta(
             lineTop = top.top,
@@ -827,11 +861,12 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
             viewportTop = viewportTop,
             viewportBottom = viewportBottom,
             comfortMargin = comfortMargin,
-            readingAnchorOffset = readingAnchorOffset,
+            readingAnchorOffset = targetTop - viewportTop,
         )
         if ((delta > 0 && binding.realText.canScrollVertically(1)) ||
             (delta < 0 && binding.realText.canScrollVertically(-1))
         ) {
+            binding.realText.stopScroll()
             if (delta.absoluteValue > viewportHeight) {
                 binding.realText.scrollBy(0, delta)
             } else {
@@ -1646,6 +1681,9 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 binding.realText.post {
                     updateTTSLine(viewModel.ttsLine.value)
                 }
+            } else if (status != TTSHelper.TTSStatus.IsRunning) {
+                lockTop = null
+                lockBottom = null
             }
         }
 
@@ -1730,13 +1768,13 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                     val cfChallenge = com.lagradost.quicknovel.network.CloudflareChallengeManager
                         .findCloudflareChallenge(loading.cause)
                     val chapterUrl = viewModel.getCurrentChapterUrl()
-                    val verifyUrl = cfChallenge?.url?.takeIf { it.isNotBlank() } ?: chapterUrl
+                    val verifyUrl = cfChallenge?.url?.takeIf { it.isNotBlank() }
 
                     binding.readFailRetry.setOnClickListener {
                         viewModel.retryCurrentOrReinit(intent, this@ReadActivity2)
                     }
                     binding.readFailVerify.apply {
-                        isVisible = !verifyUrl.isNullOrBlank()
+                        isVisible = cfChallenge != null && !verifyUrl.isNullOrBlank()
                         setOnClickListener {
                             val target = verifyUrl ?: return@setOnClickListener
                             lifecycleScope.launch {
@@ -1767,9 +1805,15 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         isUserTouchingReader = true
+                        lockTop = null
+                        lockBottom = null
+                        needsTtsResyncAfterDrag = true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         isUserTouchingReader = true
+                        lockTop = null
+                        lockBottom = null
+                        needsTtsResyncAfterDrag = true
                         lastUserManualScrollMs = System.currentTimeMillis()
                         if (event.historySize <= 1) return@setOnTouchListener false
                         val start = event.getHistoricalY(0, event.historySize - 1)
@@ -1840,18 +1884,25 @@ class ReadActivity2 : AppCompatActivity(), ColorPickerDialogListener {
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                     super.onScrollStateChanged(recyclerView, newState)
                     if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        lockTop = null
+                        lockBottom = null
+                        needsTtsResyncAfterDrag = true
                         lastUserManualScrollMs = System.currentTimeMillis()
                     }
                     if (newState == RecyclerView.SCROLL_STATE_SETTLING || newState == RecyclerView.SCROLL_STATE_IDLE) {
                         onScroll()
                     }
                     if (newState == RecyclerView.SCROLL_STATE_IDLE &&
+                        needsTtsResyncAfterDrag &&
                         !isUserTouchingReader &&
                         viewModel.ttsLock &&
                         viewModel.isTTSRunning() &&
                         viewModel.ttsLine.value != null
                     ) {
+                        needsTtsResyncAfterDrag = false
                         updateTTSLine(viewModel.ttsLine.value)
+                    } else if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                        needsTtsResyncAfterDrag = false
                     }
                 }
             })
