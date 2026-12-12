@@ -15,11 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLHandshakeException
 import kotlin.contracts.ExperimentalContracts
 import kotlin.contracts.InvocationKind
@@ -185,6 +187,17 @@ fun <T, V> Resource<T>?.letInner(transform: (T) -> V): V? {
 }
 
 
+private val jsBridgeArtifactRegex =
+    Regex("""\s*\((?:extension-call|qn-compatibility|extension-[^)]+)\.js#\d+\)""")
+
+private fun stripJsBridgeArtifacts(raw: String): String {
+    return raw
+        .removePrefix("java.lang.IllegalStateException:")
+        .removePrefix("IllegalStateException:")
+        .replace(jsBridgeArtifactRegex, "")
+        .trim()
+}
+
 fun throwableToMessage(throwable: Throwable): String {
     com.lagradost.quicknovel.network.CloudflareChallengeManager
         .findCloudflareChallenge(throwable)
@@ -207,8 +220,9 @@ fun throwableToMessage(throwable: Throwable): String {
             safeFailMessage(throwable)
         }
 
-        is SocketTimeoutException -> {
-            "Connection Timeout\nPlease try again later."
+        is SocketTimeoutException, is TimeoutException, is TimeoutCancellationException -> {
+            val raw = throwable.message?.takeIf { it.isNotBlank() }?.let(::stripJsBridgeArtifacts)
+            raw?.takeIf { it.isNotBlank() } ?: "Connection Timeout\nPlease try again later."
         }
 
         is UnknownHostException, is ConnectException -> {
@@ -225,7 +239,8 @@ fun throwableToMessage(throwable: Throwable): String {
                             ?: "Verification required for ${challenge.host}. Tap 'Open verification' to continue."
                     }
             }
-            throwable.message?.takeIf { it.isNotBlank() } ?: "Error loading, try again later."
+            val cleaned = throwable.message?.let(::stripJsBridgeArtifacts)
+            cleaned?.takeIf { it.isNotBlank() } ?: "Error loading, try again later."
         }
 
         is NotImplementedError -> {
@@ -240,14 +255,15 @@ fun throwableToMessage(throwable: Throwable): String {
             val cause = throwable.cause
             when {
                 cause is UnknownHostException || cause is ConnectException ->
-                    throwable.message?.takeIf { it.isNotBlank() } ?: "Cannot connect to server, try again later."
-                cause is SocketTimeoutException ->
-                    throwable.message?.takeIf { it.isNotBlank() } ?: "Connection Timeout\nPlease try again later."
+                    throwable.message?.let(::stripJsBridgeArtifacts)?.takeIf { it.isNotBlank() }
+                        ?: "Cannot connect to server, try again later."
+                cause is SocketTimeoutException || cause is TimeoutException || cause is TimeoutCancellationException ->
+                    throwable.message?.let(::stripJsBridgeArtifacts)?.takeIf { it.isNotBlank() }
+                        ?: "Connection Timeout\nPlease try again later."
                 else -> {
                     val msg = throwable.localizedMessage?.takeIf { it.isNotBlank() }
                         ?: throwable.message?.takeIf { it.isNotBlank() }
-                    msg?.replace(Regex("""\s*\((?:extension-call|qn-compatibility|extension-[^)]+)\.js#\d+\)"""), "")
-                        ?.trim()
+                    msg?.let(::stripJsBridgeArtifacts)?.takeIf { it.isNotBlank() }
                         ?: safeFailMessage(throwable)
                 }
             }
@@ -255,12 +271,19 @@ fun throwableToMessage(throwable: Throwable): String {
 
         else -> {
             val root = throwable.cause
-            if (root is SocketTimeoutException) {
-                "Connection Timeout\nPlease try again later."
-            } else if (root is UnknownHostException || root is ConnectException) {
-                "Cannot connect to server, try again later."
-            } else {
-                safeFailMessage(throwable)
+            when (root) {
+                is SocketTimeoutException, is TimeoutException, is TimeoutCancellationException ->
+                    "Connection Timeout\nPlease try again later."
+                is UnknownHostException, is ConnectException ->
+                    "Cannot connect to server, try again later."
+                else -> {
+                    val cleaned = throwable.message?.let(::stripJsBridgeArtifacts)
+                    if (!cleaned.isNullOrBlank() && root == null && throwable.stackTrace.isEmpty()) {
+                        cleaned
+                    } else {
+                        safeFailMessage(throwable)
+                    }
+                }
             }
         }
     }

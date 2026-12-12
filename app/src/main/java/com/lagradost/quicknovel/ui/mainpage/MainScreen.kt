@@ -63,7 +63,9 @@ import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.compose.BaseSearchBar
 import com.lagradost.quicknovel.ui.common.SearchList
 import com.lagradost.quicknovel.ui.common.SearchResponseAction
+import com.lagradost.quicknovel.mvvm.throwableToMessage
 import com.lagradost.quicknovel.ui.search.SearchRow
+import com.lagradost.quicknovel.util.AppUtils.openInBrowser
 import com.mihon.presentation.settings.collectAsState
 import kotlinx.coroutines.launch
 
@@ -233,13 +235,14 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                             textAlign = TextAlign.Center,
                         )
                         if (visibleError != null) {
+                            val openSiteUrl = state.filter.url.ifBlank { state.siteUrl }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = {
                                         if (state.openQuery) {
                                             action(MainPageAction.Search(state.query.query))
                                         } else {
-                                            action(MainPageAction.Expand)
+                                            action(MainPageAction.Refresh)
                                         }
                                     }
                                 ) {
@@ -261,6 +264,12 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                                         }
                                     ) {
                                         Text(stringResource(R.string.open_verification))
+                                    }
+                                } else if (openSiteUrl.isNotBlank()) {
+                                    FilledTonalButton(
+                                        onClick = { action(MainPageAction.OpenInBrowser(openSiteUrl)) }
+                                    ) {
+                                        Text(stringResource(R.string.open_site))
                                     }
                                 }
                             }
@@ -289,9 +298,10 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = visibleError.message ?: "Could not load more novels.",
+                            text = remember(visibleError) { throwableToMessage(visibleError) },
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
+                        val openSiteUrl = state.filter.url.ifBlank { state.siteUrl }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { action(MainPageAction.Expand) }) {
                                 Text("Retry")
@@ -308,6 +318,12 @@ fun MainPageScreen(state: MainPageState, action: (MainPageAction) -> Unit) {
                                     }
                                 ) {
                                     Text(stringResource(R.string.open_verification))
+                                }
+                            } else if (openSiteUrl.isNotBlank()) {
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = { action(MainPageAction.OpenInBrowser(openSiteUrl)) }
+                                ) {
+                                    Text(stringResource(R.string.open_site))
                                 }
                             }
                         }
@@ -390,7 +406,7 @@ fun SearchResponseDialog(
                 Text(
                     color = MaterialTheme.colorScheme.onBackground,
                     style = MaterialTheme.typography.bodyMedium,
-                    text = dialog.error.message ?: dialog.error.toString(),
+                    text = remember(dialog.error) { throwableToMessage(dialog.error) },
                     textAlign = TextAlign.Center,
                 )
                 if (cfChallenge != null) {
@@ -405,6 +421,14 @@ fun SearchResponseDialog(
                         }
                     ) {
                         Text(stringResource(R.string.open_verification))
+                    }
+                } else if (dialog.siteUrl.isNotBlank()) {
+                    FilledTonalButton(
+                        onClick = {
+                            openInBrowser(dialog.siteUrl)
+                        }
+                    ) {
+                        Text(stringResource(R.string.open_site))
                     }
                 }
             }

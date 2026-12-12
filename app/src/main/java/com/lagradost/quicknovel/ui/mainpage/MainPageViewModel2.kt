@@ -43,6 +43,7 @@ data class MainPageState(
     val query: QueryState = QueryState(),
     val dialog: MainPageDialog? = null,
     val apiName: String,
+    val siteUrl: String = "",
 )
 
 @Immutable
@@ -125,7 +126,7 @@ class MainPageViewModel2(
     initQuery: FilterQuery,
 ) : ViewModel(), StateContainer<MainPageState> by DefaultStateContainer(
     MainPageState(
-        filter = FilterState(query = initQuery), apiName = api.name
+        filter = FilterState(query = initQuery), apiName = api.name, siteUrl = api.mainUrl
     )
 ), EffectContainer<MainPageEffect> by DefaultEffectContainer(), ActionHandler<MainPageAction> {
     companion object {
@@ -196,7 +197,7 @@ class MainPageViewModel2(
 
             val nextPage = from.page + 1
             val pageResult = try {
-                withTimeout(30_000L) {
+                withTimeout(45_000L) {
                     api.loadMainPageResult(
                         page = nextPage,
                         mainCategory = mainCategory?.second,

@@ -97,11 +97,11 @@ fun Modifier.liquidGlass(
     }
 
     val effectiveBorderStyle = style.borderStyle
-    val drawSheen = accentGlow || effectiveBorderStyle == "glow"
+    val drawSheen = accentGlow || effectiveBorderStyle == "glow" || effectiveBorderStyle == "subtle" || effectiveBorderStyle == "gradient"
     val sheenColor = if (accentGlow) {
-        primary.copy(alpha = 0.09f)
+        primary.copy(alpha = 0.095f)
     } else {
-        onBackground.copy(alpha = 0.045f)
+        Color.White.copy(alpha = 0.06f)
     }
 
     return this
@@ -110,9 +110,13 @@ fun Modifier.liquidGlass(
             val outline = shape.createOutline(size, layoutDirection, this)
             val sheenBrush = if (drawSheen) {
                 Brush.verticalGradient(
-                    colors = listOf(sheenColor, Color.Transparent),
+                    colors = listOf(
+                        sheenColor,
+                        Color.White.copy(alpha = 0.015f),
+                        Color.Transparent,
+                    ),
                     startY = 0f,
-                    endY = size.height.coerceAtLeast(1f),
+                    endY = (size.height * 0.42f).coerceAtLeast(24.dp.toPx()),
                 )
             } else {
                 null
@@ -140,8 +144,8 @@ fun Modifier.liquidGlass(
 
                 effectiveBorderStyle == "glow" || accentGlow -> Brush.verticalGradient(
                     colors = listOf(
-                        primary.copy(alpha = maxOf(0.40f, clampedBorder)),
-                        onBackground.copy(alpha = clampedBorder * 0.4f),
+                        primary.copy(alpha = maxOf(0.42f, clampedBorder)),
+                        onBackground.copy(alpha = clampedBorder * 0.35f),
                     ),
                     startY = 0f,
                     endY = size.height.coerceAtLeast(1f),
@@ -149,8 +153,9 @@ fun Modifier.liquidGlass(
 
                 clampedBorder > 0.005f -> Brush.verticalGradient(
                     colors = listOf(
-                        onBackground.copy(alpha = clampedBorder),
-                        onBackground.copy(alpha = clampedBorder * 0.42f),
+                        Color.White.copy(alpha = (clampedBorder * 0.9f + 0.05f).coerceAtMost(0.35f)),
+                        onBackground.copy(alpha = clampedBorder * 0.55f),
+                        onBackground.copy(alpha = clampedBorder * 0.25f),
                     ),
                     startY = 0f,
                     endY = size.height.coerceAtLeast(1f),

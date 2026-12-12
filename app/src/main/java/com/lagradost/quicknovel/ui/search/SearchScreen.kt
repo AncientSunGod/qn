@@ -75,11 +75,13 @@ import com.lagradost.quicknovel.MainActivity.Companion.navigate
 import com.lagradost.quicknovel.R
 import com.lagradost.quicknovel.compose.BaseSearchBar
 import com.lagradost.quicknovel.compose.isLandscape
+import com.lagradost.quicknovel.mvvm.throwableToMessage
 import com.lagradost.quicknovel.network.CloudflareChallengeManager
 import com.lagradost.quicknovel.ui.common.SearchResponseAction
 import com.lagradost.quicknovel.ui.common.SearchResponseItem
 import com.lagradost.quicknovel.ui.mainpage.MainPageFragment
 import com.lagradost.quicknovel.ui.mainpage.SearchResponseDialog
+import com.lagradost.quicknovel.util.AppUtils.openInBrowser
 import com.lagradost.quicknovel.util.SubtitleHelper
 import com.lagradost.quicknovel.util.Apis.Companion.getApiSettings
 import com.mihon.presentation.settings.collectAsState
@@ -468,8 +470,7 @@ private fun SearchRow(
                 null
             }
             val errorText = cfTitleText ?: remember(row.error) {
-                row.error.message?.takeIf { it.isNotBlank() }
-                    ?: row.error.javaClass.simpleName
+                throwableToMessage(row.error)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -509,6 +510,16 @@ private fun SearchRow(
                     ) {
                         Text(
                             text = stringResource(R.string.open_verification),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                } else if (row.siteUrl.isNotBlank()) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { openInBrowser(row.siteUrl) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.open_site),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }

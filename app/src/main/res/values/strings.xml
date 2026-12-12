@@ -383,4 +383,10 @@
     <string name="library_books_count_format" formatted="true">%d books</string>
     <string name="downloads_empty_title">No downloaded novels yet</string>
     <string name="downloads_empty_desc">Download chapters from any source or import your own EPUB files to read offline.</string>
+    <string name="open_site">Open site</string>
+    <string name="tts_scroll_mode">TTS scroll behavior</string>
+    <string name="tts_scroll_mode_desc">Choose between classic top-anchored scrolling, sticky band lock, or free manual scroll</string>
+    <string name="tts_scroll_classic_top">Classic Top-Anchored (Original)</string>
+    <string name="tts_scroll_sticky_lock">Sticky Band Lock</string>
+    <string name="tts_scroll_manual">Manual (Free Scroll)</string>
 </resources>

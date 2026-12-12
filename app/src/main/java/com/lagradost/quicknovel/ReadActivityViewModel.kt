@@ -109,6 +109,17 @@ import java.util.concurrent.TimeoutException
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
 
+enum class TtsScrollMode(val prefValue: Int, val stringRes: Int) {
+    CLASSIC_TOP(0, R.string.tts_scroll_classic_top),
+    STICKY_LOCK(1, R.string.tts_scroll_sticky_lock),
+    MANUAL(2, R.string.tts_scroll_manual);
+
+    companion object {
+        fun fromPref(value: Int?): TtsScrollMode =
+            entries.firstOrNull { it.prefValue == value } ?: CLASSIC_TOP
+    }
+}
+
 const val DEF_FONT_SIZE: Int = 14
 const val DEF_HORIZONTAL_PAD: Int = 20
 const val DEF_VERTICAL_PAD: Int = 0
@@ -2041,6 +2052,60 @@ class ReadActivityViewModel : ViewModel() {
     var scrollWithVolume by PreferenceDelegate(EPUB_SCROLL_VOL, true, Boolean::class)
     var authorNotes by PreferenceDelegate(EPUB_AUTHOR_NOTES, true, Boolean::class)
     var ttsLock by PreferenceDelegate(EPUB_TTS_LOCK, true, Boolean::class)
+    private var ttsLastActiveModeInt by PreferenceDelegate("reader_epub_tts_last_active_mode", TtsScrollMode.CLASSIC_TOP.prefValue, Int::class)
+
+    private fun resolveInitialTtsScrollMode(): TtsScrollMode {
+        val explicit = getKey<Int>(EPUB_TTS_SCROLL_MODE)
+        if (explicit != null) {
+            return TtsScrollMode.fromPref(explicit)
+        }
+        val settingsMode = context?.let { ctx ->
+            com.lagradost.cloudstream4.AppSettings(ctx).reader.ttsScrollMode.get()
+        }
+        if (settingsMode != null && settingsMode != TtsScrollMode.CLASSIC_TOP.prefValue) {
+            return TtsScrollMode.fromPref(settingsMode)
+        }
+        if (!ttsLock) {
+            return TtsScrollMode.MANUAL
+        }
+        return TtsScrollMode.CLASSIC_TOP
+    }
+
+    val ttsScrollModeLive: MutableLiveData<TtsScrollMode> = MutableLiveData(resolveInitialTtsScrollMode())
+
+    var ttsScrollMode: TtsScrollMode
+        get() = context?.let { ctx ->
+            val explicit = getKey<Int>(EPUB_TTS_SCROLL_MODE)
+            val appMode = com.lagradost.cloudstream4.AppSettings(ctx).reader.ttsScrollMode.get()
+            if (explicit == null) {
+                resolveInitialTtsScrollMode()
+            } else {
+                TtsScrollMode.fromPref(appMode)
+            }
+        } ?: resolveInitialTtsScrollMode()
+        set(value) {
+            setKey(EPUB_TTS_SCROLL_MODE, value.prefValue)
+            context?.let { ctx ->
+                com.lagradost.cloudstream4.AppSettings(ctx).reader.ttsScrollMode.set(value.prefValue)
+            }
+            if (value != TtsScrollMode.MANUAL) {
+                ttsLastActiveModeInt = value.prefValue
+                ttsLock = true
+            } else {
+                ttsLock = false
+            }
+            ttsScrollModeLive.postValue(value)
+        }
+
+    fun setTtsFollowEnabled(enabled: Boolean) {
+        if (!enabled) {
+            ttsScrollMode = TtsScrollMode.MANUAL
+        } else {
+            val restored = TtsScrollMode.fromPref(ttsLastActiveModeInt)
+                .takeIf { it != TtsScrollMode.MANUAL } ?: TtsScrollMode.CLASSIC_TOP
+            ttsScrollMode = restored
+        }
+    }
     //var ttsOSSpeed by PreferenceDelegate(EPUB_TTS_OS_SPEED, true, Boolean::class)
 
     private var ttsSpeedKey by PreferenceDelegate(EPUB_TTS_SET_SPEED, 1.0f, Float::class)

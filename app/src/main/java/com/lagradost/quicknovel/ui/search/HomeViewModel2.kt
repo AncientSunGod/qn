@@ -53,6 +53,7 @@ data class SearchRow(
     val name: String,
     val items: ImmutableList<ImmutableSearchResponse> = persistentListOf(),
     val error: Throwable? = null,
+    val siteUrl: String = "",
 )
 
 @Immutable
@@ -245,7 +246,7 @@ class HomeViewModel2 : ViewModel(),
         try {
             apis.cmap { api ->
                 val result = try {
-                    withTimeout(18_000L) {
+                    withTimeout(28_000L) {
                         APIRepository(api).searchResult(query)
                     }
                 } catch (_: TimeoutCancellationException) {
@@ -253,7 +254,7 @@ class HomeViewModel2 : ViewModel(),
                 }
                 result.onSuccess { value ->
                     val uniqueItems = value.distinctBy { it.url }.toImmutableList()
-                    val row = SearchRow(name = api.name, items = uniqueItems)
+                    val row = SearchRow(name = api.name, items = uniqueItems, siteUrl = api.mainUrl)
                     updateState {
                         if (uniqueItems.isEmpty()) {
                             copy(searchRows = searchRows.adding(row))
@@ -264,7 +265,7 @@ class HomeViewModel2 : ViewModel(),
                     }
                 }.onFailure { error ->
                     if (error is CancellationException) return@onFailure
-                    val row = SearchRow(name = api.name, error = error)
+                    val row = SearchRow(name = api.name, error = error, siteUrl = api.mainUrl)
                     updateState {
                         copy(searchRows = searchRows.adding(row))
                     }

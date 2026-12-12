@@ -1,0 +1,278 @@
+2026-12-12 17:57:40 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:57:45 12161-12276 QualityInfo I anim_jank|cost:30625154|action:8|scene:1000
+
+2026-12-12 17:57:47 12161-12276 QualityInfo I anim_jank|cost:5759998|action:8|scene:1000
+
+2026-12-12 17:57:48 12161-12276 QualityInfo I anim_jank|cost:59849539|action:8|scene:1000
+
+2026-12-12 17:58:05 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:58:05 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.ReadActivity2@5937768 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:05 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.ReadActivity2@5937768 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:05 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.ReadActivity2@5937768 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:05 12161-12161 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.ReadActivity2} checkFinished=false 2
+
+2026-12-12 17:58:05 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:58:05 12161-12161 InsetsController D Setting requestedVisibleTypes to -528 (was -9)
+
+2026-12-12 17:58:05 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:58:05 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.ReadActivity2@5937768 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:05 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.ReadActivity2@5937768 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] D relayoutWindow result, sizeChanged:true, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(0, 0), mWidth:-1, mHeight:-1, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(0, 0), format:-1, blastBufferQueue:null
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143040, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][720,1570]}, relayoutAsync:true, mSyncSeqId:0
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:android.graphics.BLASTBufferQueue@16bf26a
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] W handleResized, msg:, frameChanged:false, configChanged:false, displayChanged:false, attachedFrameChanged:false, compatScaleChanged:false, pendingDragResizing=false
+
+2026-12-12 17:58:05 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:05 12161-12161 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:58:06 12161-12161 VRI[ReadActivity2] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:false, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143040, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][720,1570]}, relayoutAsync:true, mSyncSeqId:0
+
+2026-12-12 17:58:06 12161-12161 VRI[ReadActivity2] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:android.graphics.BLASTBufferQueue@16bf26a
+
+2026-12-12 17:58:07 12161-12161 InsetsController D Setting requestedVisibleTypes to -9 (was -528)
+
+2026-12-12 17:58:07 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:10 12161-12161 InsetsController D Setting requestedVisibleTypes to -528 (was -9)
+
+2026-12-12 17:58:10 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:11 12161-12276 QualityInfo I anim_jank|cost:4732051|action:8|scene:1000
+
+2026-12-12 17:58:15 12161-12161 InsetsController D Setting requestedVisibleTypes to -9 (was -528)
+
+2026-12-12 17:58:15 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:17 12161-12161 InsetsController D Setting requestedVisibleTypes to -528 (was -9)
+
+2026-12-12 17:58:17 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:18 12161-12276 QualityInfo I anim_jank|cost:7787304|action:8|scene:1000
+
+2026-12-12 17:58:19 12161-12276 QualityInfo I anim_jank|cost:7531121|action:8|scene:1000
+
+2026-12-12 17:58:24 12161-12276 QualityInfo I anim_jank|cost:6377971|action:8|scene:1000
+
+2026-12-12 17:58:26 12161-12276 QualityInfo I anim_jank|cost:9929709|action:8|scene:1000
+
+2026-12-12 17:58:27 12161-12276 QualityInfo I anim_jank|cost:10429550|action:8|scene:1000
+
+2026-12-12 17:58:29 12161-12276 QualityInfo I anim_jank|cost:9616411|action:8|scene:1000
+
+2026-12-12 17:58:30 12161-12276 QualityInfo I anim_jank|cost:10510969|action:8|scene:1000
+
+2026-12-12 17:58:31 12161-12276 QualityInfo I anim_jank|cost:10595041|action:8|scene:1000
+
+2026-12-12 17:58:31 12161-12161 InsetsController D Setting requestedVisibleTypes to -9 (was -528)
+
+2026-12-12 17:58:31 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:32 12161-12276 QualityInfo I anim_jank|cost:11187119|action:8|scene:1000
+
+2026-12-12 17:58:33 12161-12161 InsetsController D Setting requestedVisibleTypes to -528 (was -9)
+
+2026-12-12 17:58:33 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:37 12161-12276 QualityInfo I anim_jank|cost:9901916|action:8|scene:1000
+
+2026-12-12 17:58:38 12161-12276 QualityInfo I anim_jank|cost:9989867|action:8|scene:1000
+
+2026-12-12 17:58:39 12161-12276 QualityInfo I anim_jank|cost:8023670|action:8|scene:1000
+
+2026-12-12 17:58:39 12161-12276 QualityInfo I anim_jank|cost:9946047|action:8|scene:1000
+
+2026-12-12 17:58:40 12161-12276 QualityInfo I anim_jank|cost:6291117|action:8|scene:1000
+
+2026-12-12 17:58:46 12161-12276 QualityInfo I anim_jank|cost:8018427|action:8|scene:1000
+
+2026-12-12 17:58:48 12161-12161 InsetsController D Setting requestedVisibleTypes to -9 (was -528)
+
+2026-12-12 17:58:48 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:49 12161-12161 InsetsController D Setting requestedVisibleTypes to -528 (was -9)
+
+2026-12-12 17:58:49 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:50 12161-12161 InsetsController D Setting requestedVisibleTypes to -9 (was -528)
+
+2026-12-12 17:58:50 12161-12161 VRI[ReadActivity2] W handleResized abandoned!
+
+2026-12-12 17:58:53 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:53 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:58:53 12161-12161 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity} checkFinished=false 2
+
+2026-12-12 17:58:53 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:58:53 12161-12161 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:58:53 12161-12161 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:null
+
+2026-12-12 17:58:53 12161-12161 VRI[ReadActivity2] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2055143040, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:58:57 12161-12276 QualityInfo I anim_jank|cost:19218692|action:8|scene:1000
+
+2026-12-12 17:58:59 12161-12276 QualityInfo I anim_jank|cost:37631000|action:8|scene:1000
+
+2026-12-12 17:59:07 12161-12276 QualityInfo I anim_jank|cost:9116435|action:8|scene:1000
+
+2026-12-12 17:59:09 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:09 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:09 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:09 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:12 12161-12276 QualityInfo I anim_jank|cost:20107713|action:8|scene:1000
+
+2026-12-12 17:59:13 12161-12276 QualityInfo I anim_jank|cost:20755662|action:8|scene:1000
+
+2026-12-12 17:59:14 12161-12276 QualityInfo I anim_jank|cost:20062769|action:8|scene:1000
+
+2026-12-12 17:59:17 12161-12276 QualityInfo I anim_jank|cost:7926361|action:8|scene:1000
+
+2026-12-12 17:59:19 12161-12276 QualityInfo I anim_jank|cost:42802384|action:8|scene:1000
+
+2026-12-12 17:59:19 12161-12276 QualityInfo I anim_jank|cost:30025538|action:8|scene:1000
+
+2026-12-12 17:59:20 12161-12276 QualityInfo I anim_jank|cost:8888721|action:8|scene:1000
+
+2026-12-12 17:59:23 12161-12276 QualityInfo I anim_jank|cost:22014125|action:8|scene:1000
+
+2026-12-12 17:59:27 12161-12161 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:false, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:59:30 12161-12161 ActivityThread D do gfx trim 40 success
+
+2026-12-12 17:59:30 12161-12276 HWUI D RenderThread::destroyRenderingContext: this=0xb400007daae3b080
+
+2026-12-12 17:59:30 12161-12276 HWUI D SkiaOpenGLPipeline::onContextDestroyed: this=0xb400007ca99fb600
+
+2026-12-12 17:59:30 12161-12276 HWUI D SkiaOpenGLPipeline::onContextDestroyed: this=0xb400007d4dbbca40
+
+2026-12-12 17:59:30 12161-12276 HWUI D EglManager::destroy: mEglDisplay=0xb400007daaeaaa80, mEglContext=0xb400007d4c1b7580, mCurrentSurface=0x0
+
+2026-12-12 17:59:41 12161-20577 VRI[MainActivity] D dispatchAppVisibility visible:true mUpcomingWindowFocus:false
+
+2026-12-12 17:59:41 12161-12161 VRI[MainActivity] D setWindowStopped stopped:false
+
+2026-12-12 17:59:41 12161-12161 ViewRootImpl D Skipping stats log for color mode
+
+2026-12-12 17:59:41 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:41 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:41 12161-12161 ActivityThread D ComponentInfo{com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity} checkFinished=false 2
+
+2026-12-12 17:59:41 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:59:41 12161-12161 ViewRootImplExtImpl D wrapConfigInfoIntoFlags rotation=0, smallestScreenWidthDp=360, residentWS=false, scenario=0, bounds=Rect(0, 0 - 720, 1570), relayoutAsync=false, flags=0, newFlags=823143680, title=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity
+
+2026-12-12 17:59:41 12161-12161 VRI[MainActivity] D relayoutWindow result, sizeChanged:false, surfaceControlChanged:true, transformHintChanged:false, mSurfaceSize:Point(720, 1570), mLastSurfaceSize:Point(720, 1570), mWidth:720, mHeight:1570, requestedWidth:720, requestedHeight:1570, transformHint:0, installOrientation:0, displayRotation:0, isSurfaceValid:true, attr.flag:-2055143168, tmpFrames:ClientWindowFrames{frame=[0,0][720,1570] display=[0,0][720,1570] parentFrame=[0,0][0,0]}, relayoutAsync:false, mSyncSeqId:0
+
+2026-12-12 17:59:41 12161-12161 VRI[MainActivity] W updateBlastSurfaceIfNeeded, surfaceSize:Point(720, 1570), lastSurfaceSize:Point(720, 1570), format:-1, blastBufferQueue:null
+
+2026-12-12 17:59:41 12161-12161 BufferQueueConsumer D [](id:2f8100000024,api:0,p:-1,c:12161) connect: controlledByApp=false
+
+2026-12-12 17:59:41 12161-12161 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#34(BLAST Consumer)34](id:2f8100000024,api:0,p:-1,c:12161) setMaxAcquiredBufferCount: 4
+
+2026-12-12 17:59:41 12161-12276 HWUI D createSurface new attribs array
+
+2026-12-12 17:59:41 12161-12276 libEGL D this is from skia gles
+
+2026-12-12 17:59:41 12161-12161 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0x86dcced,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-12 17:59:41 12161-12276 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#34](f:0,a:1) acquireNextBufferLocked size=720x1570 mFrameNumber=1 applyTransaction=true mTimestamp=62324617130560(auto) mPendingTransactions.size=0 graphicBufferId=52231097287081 transform=0
+
+2026-12-12 17:59:41 12161-12276 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-12 17:59:41 12161-12161 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-12 17:59:41 12161-12161 ResourcesManagerExtImpl D applyConfigurationToAppResourcesLocked app.getDisplayId() return callback.displayId:0
+
+2026-12-12 17:59:41 12161-12161 VRI[MainActivity] D onFocusEvent true
+
+2026-12-12 17:59:42 12161-12161 IJankManager E slideSceneEnd unknown scene 1000 mScene:-1
+
+2026-12-12 17:59:42 12161-12816 PowerHalMgrImpl I hdl:77913, pid:12161
+
+2026-12-12 17:59:42 12161-12161 ScrollIdentify I on fling
+
+2026-12-12 17:59:42 12161-12161 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-12 17:59:42 12161-12816 PowerHalMgrImpl I hdl:77915, pid:12161
+
+2026-12-12 17:59:42 12161-12276 QualityInfo I anim_jank|cost:15321308|action:8|scene:1000
+
+2026-12-12 17:59:42 12161-12199 OplusScrollToTopManager D com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity,This com.android.internal.policy.DecorView{5fda2ed V.E...... R....... 0,0-720,1570 aid=0 alpha=1.0 viewInfo = }[MainActivity] change focus to true
+
+2026-12-12 17:59:43 12161-12161 ViewRootImplExtImpl D the up motion event handled by client, just return
+
+2026-12-12 17:59:43 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:43 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:43 12161-12161 WindowManager D Add to mViews: com.android.internal.policy.DecorView{1fbb8ce V.E...... R.....I. 0,0-0,0 alpha=1.0 viewInfo = }[MainActivity],pkg= com.lagradost.quicknovel.debug
+
+2026-12-12 17:59:43 12161-12276 skia D setRusSupported enable 0
+
+2026-12-12 17:59:43 12161-12161 ViewRootImplExtImpl D onDisplayChanged -1 for VRI android.view.ViewRootImpl@64b1985
+
+2026-12-12 17:59:43 12161-12161 OplusBracketLog E [OplusViewMirrorManager] updateHostViewRootIfNeeded, not support android.view.ViewRootImpl@64b1985
+
+2026-12-12 17:59:43 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:43 12161-12161 OplusPredictiveBackController D should not HookOnBackInvokedCallbackEnabled for application com.lagradost.quicknovel.MainActivity@7a0b426 hasOnBackInvokedCallBackEnabled
+
+2026-12-12 17:59:43 12161-12161 BufferQueueConsumer D [](id:2f8100000025,api:0,p:-1,c:12161) connect: controlledByApp=false
+
+2026-12-12 17:59:43 12161-12161 BufferQueueConsumer D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#35(BLAST Consumer)35](id:2f8100000025,api:0,p:-1,c:12161) setMaxAcquiredBufferCount: 4
+
+2026-12-12 17:59:43 12161-12276 HWUI D createSurface new attribs array
+
+2026-12-12 17:59:43 12161-12276 libEGL D this is from skia gles
+
+2026-12-12 17:59:43 12161-12161 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0x24884cd,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-12 17:59:43 12161-12276 BLASTBufferQueue D [VRI[MainActivity][com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity]#35](f:0,a:1) acquireNextBufferLocked size=848x559 mFrameNumber=1 applyTransaction=true mTimestamp=62326232388637(auto) mPendingTransactions.size=0 graphicBufferId=52231097287087 transform=0
+
+2026-12-12 17:59:43 12161-12276 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=1 didProduceBuffer=true syncBuffer=false
+
+2026-12-12 17:59:43 12161-12161 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-12 17:59:43 12161-12161 VRI[MainActivity] D onFocusEvent false
+
+2026-12-12 17:59:43 12161-12161 SurfaceControl I setExtendedRangeBrightness sc=Surface(name=com.lagradost.quicknovel.debug/com.lagradost.quicknovel.MainActivity)/@0x24884cd,currentBufferRatio=1.0,desiredRatio=1.0
+
+2026-12-12 17:59:43 12161-12276 VRI[MainActivity] D Received frameCommittedCallback lastAttemptedDrawFrameNum=2 didProduceBuffer=true syncBuffer=false
+
+2026-12-12 17:59:43 12161-12161 VRI[MainActivity] D draw finished. seqId=0
+
+2026-12-12 17:59:43 12161-12161 VRI[MainActivity] D onFocusEvent true
+
+2026-12-12 17:59:43 12161-12161 ImeTracker I com.lagradost.quicknovel.debug:b9749d4a: onRequestHide at ORIGIN_CLIENT reason HIDE_WINDOW_LOST_FOCUS fromUser false
+
+2026-12-12 17:59:43 12161-12161 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-12 17:59:43 12161-12161 ImeTracker I com.lagradost.quicknovel.debug:b9749d4a: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+
+2026-12-12 17:59:43 12161-12161 InsetsController D hide(ime(), fromIme=false)
+
+2026-12-12 17:59:43 12161-12161 ImeTracker I com.lagradost.quicknovel.debug:b0f5b774: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+

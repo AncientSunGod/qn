@@ -13,7 +13,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.rememberAppSettings
 import com.lagradost.cloudstream4.state.ObserveEffect
+import com.lagradost.quicknovel.CommonActivity.showToast
 import com.lagradost.quicknovel.R
+import com.lagradost.quicknovel.mvvm.throwableToMessage
 import com.lagradost.quicknovel.util.UIHelper.colorFromAttribute
 
 class ResultFragment2 : Fragment() {
@@ -43,8 +45,11 @@ class ResultFragment2 : Fragment() {
             CloudStreamThemeAppSettings {
                 val state by viewModel.state.collectAsStateWithLifecycle()
 
-                ObserveEffect(viewModel.effect) { _ ->
-                    // Not yet implemented
+                ObserveEffect(viewModel.effect) { effect ->
+                    when (effect) {
+                        is ResultPageEffect.Toast -> showToast(effect.text)
+                        is ResultPageEffect.Error -> showToast(throwableToMessage(effect.t))
+                    }
                 }
                 ResultScreen.ResultScreen(state, viewModel::onAction)
             }

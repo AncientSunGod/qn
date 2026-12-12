@@ -90,22 +90,24 @@ class WebViewResolver(
 
     companion object {
         private const val WEBVIEW_FETCH_HOST_TTL_MS = 15L * 60L * 1000L
-        private const val WARM_SESSION_IDLE_TTL_MS = 45_000L
+        private const val WARM_SESSION_IDLE_TTL_MS = 90_000L
+        private const val MAX_WARM_SESSIONS = 3
         private const val MAX_WEBVIEW_FETCH_BYTES = 8 * 1024 * 1024
 
         private val webViewFetchHostExpiryMs = ConcurrentHashMap<String, Long>()
-        private val warmSessionMutex = Mutex()
+        private val warmPoolMutex = Mutex()
+        private val originMutexes = ConcurrentHashMap<String, Mutex>()
         private val warmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
         private data class WarmWebViewSession(
+            val originKey: String,
             val origin: String,
             val webView: WebView,
             val pendingCalls: ConcurrentHashMap<String, CompletableDeferred<WebViewFetchResult?>>,
             var idleJob: Job? = null,
         )
 
-        @Volatile
-        private var warmSession: WarmWebViewSession? = null
+        private val warmSessions = LinkedHashMap<String, WarmWebViewSession>(8, 0.75f, true)
 
         /** Cache for the system WebView's default User-Agent. */
         var webViewUserAgent: String? = null
@@ -192,11 +194,8 @@ class WebViewResolver(
             }
         }
 
-        private fun destroyWarmSessionLocked(session: WarmWebViewSession?) {
+        private fun destroyWarmSessionResources(session: WarmWebViewSession?) {
             val target = session ?: return
-            if (warmSession === target) {
-                warmSession = null
-            }
             target.idleJob?.cancel()
             target.pendingCalls.values.forEach { it.complete(null) }
             target.pendingCalls.clear()
@@ -208,22 +207,34 @@ class WebViewResolver(
             }
         }
 
+        private suspend fun removeWarmSession(session: WarmWebViewSession?) {
+            val target = session ?: return
+            val removed = warmPoolMutex.withLock {
+                if (warmSessions[target.originKey] === target) {
+                    warmSessions.remove(target.originKey)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (removed) {
+                destroyWarmSessionResources(target)
+            }
+        }
+
         private fun scheduleIdleEviction(session: WarmWebViewSession) {
             session.idleJob?.cancel()
             session.idleJob = warmScope.launch {
                 delay(WARM_SESSION_IDLE_TTL_MS)
-                warmSessionMutex.withLock {
-                    if (warmSession === session) {
-                        destroyWarmSessionLocked(session)
-                    }
-                }
+                removeWarmSession(session)
             }
         }
 
         /**
          * Executes an HTTP request inside an in-app Chromium WebView via `window.fetch(...)`,
          * inheriting Chromium's TLS/HTTP2 fingerprint, Partitioned cookies, and active origin
-         * session. Reuses a warm same-origin WebView briefly to avoid multi-second re-navigation.
+         * session. Pools warm same-origin WebViews (up to 3 origins) with per-origin locking
+         * to eliminate cross-host thrashing and multi-second re-navigation overhead.
          */
         @SuppressLint("SetJavaScriptEnabled")
         suspend fun executeHttpViaWebView(
@@ -241,6 +252,7 @@ class WebViewResolver(
             val targetHost = targetUri.host?.takeIf { it.isNotBlank() } ?: return null
             val portPart = if (targetUri.port != -1) ":${targetUri.port}" else ""
             val targetOrigin = "$scheme://$targetHost$portPart"
+            val originKey = targetOrigin.lowercase(Locale.ROOT)
             val navUrl = recoveryUrl?.takeIf {
                 val rUri = runCatching { URI(it) }.getOrNull()
                 rUri != null &&
@@ -248,9 +260,10 @@ class WebViewResolver(
                     rUri.host?.equals(targetHost, ignoreCase = true) == true
             } ?: "$targetOrigin/"
 
-            return warmSessionMutex.withLock {
-                var active = warmSession
-                var needsFreshNavigation = active == null || !active.origin.equals(targetOrigin, ignoreCase = true)
+            val originLock = originMutexes.computeIfAbsent(originKey) { Mutex() }
+            return originLock.withLock {
+                var active = warmPoolMutex.withLock { warmSessions[originKey] }
+                var needsFreshNavigation = active == null
                 if (!needsFreshNavigation && active != null) {
                     val isAliveAndClear = withTimeoutOrNull(2_000L) {
                         val readyDeferred = CompletableDeferred<Boolean>()
@@ -266,7 +279,7 @@ class WebViewResolver(
                                           t.indexOf('just a moment') !== -1 ||
                                           t.indexOf('attention required') !== -1
                                         );
-                                        var sameOrigin = window.location && window.location.origin && window.location.origin.toLowerCase() === ${JSONObject.quote(targetOrigin.lowercase(Locale.ROOT))};
+                                        var sameOrigin = window.location && window.location.origin && window.location.origin.toLowerCase() === ${JSONObject.quote(originKey)};
                                         return (!challenged && sameOrigin && document.readyState !== 'loading') ? 'OK' : 'STALE';
                                       } catch (e) { return 'STALE'; }
                                     })();
@@ -284,8 +297,10 @@ class WebViewResolver(
                 }
 
                 if (needsFreshNavigation) {
-                    destroyWarmSessionLocked(active)
-                    active = null
+                    if (active != null) {
+                        removeWarmSession(active)
+                        active = null
+                    }
                     val navReady = CompletableDeferred<Boolean>()
                     val pendingCalls = ConcurrentHashMap<String, CompletableDeferred<WebViewFetchResult?>>()
                     val created = mainWork {
@@ -300,6 +315,7 @@ class WebViewResolver(
                         }
                     }
                     val newSession = WarmWebViewSession(
+                        originKey = originKey,
                         origin = targetOrigin,
                         webView = created,
                         pendingCalls = pendingCalls,
@@ -418,12 +434,12 @@ class WebViewResolver(
                                             return;
                                           }
                                         }
-                                        if (checks < 28) setTimeout(tick, 450);
+                                        if (checks < 36) setTimeout(tick, 180);
                                         else if (typeof QNWebFetch !== 'undefined' && QNWebFetch.onSessionReady) {
                                           QNWebFetch.onSessionReady('CHALLENGED');
                                         }
                                       }
-                                      setTimeout(tick, 250);
+                                      setTimeout(tick, 140);
                                     })();
                                     """.trimIndent(),
                                     null
@@ -436,7 +452,7 @@ class WebViewResolver(
                                 detail: RenderProcessGoneDetail?,
                             ): Boolean {
                                 navReady.complete(false)
-                                destroyWarmSessionLocked(newSession)
+                                warmScope.launch { removeWarmSession(newSession) }
                                 return true
                             }
                         }
@@ -447,10 +463,23 @@ class WebViewResolver(
                         navReady.await()
                     } ?: false
                     if (!cleared) {
-                        destroyWarmSessionLocked(newSession)
+                        destroyWarmSessionResources(newSession)
                         return@withLock null
                     }
-                    warmSession = newSession
+                    val evicted = mutableListOf<WarmWebViewSession>()
+                    warmPoolMutex.withLock {
+                        warmSessions[originKey]?.let { previous ->
+                            if (previous !== newSession) {
+                                evicted.add(previous)
+                            }
+                        }
+                        warmSessions[originKey] = newSession
+                        while (warmSessions.size > MAX_WARM_SESSIONS) {
+                            val eldestKey = warmSessions.entries.firstOrNull { it.key != originKey }?.key ?: break
+                            warmSessions.remove(eldestKey)?.let { evicted.add(it) }
+                        }
+                    }
+                    evicted.forEach { destroyWarmSessionResources(it) }
                     active = newSession
                 }
 

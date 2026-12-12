@@ -168,9 +168,11 @@ class CloudflareKiller : Interceptor {
         val url = request.url.toString()
         val host = request.url.host
 
+        val isFenrirApiRequest = host.endsWith("fenrirealm.com", ignoreCase = true) &&
+            request.url.encodedPath.contains("/api/new/v2/chapters/", ignoreCase = true)
         if (com.lagradost.quicknovel.BaseApplication.context != null &&
             WebViewResolver.shouldPreferWebViewFetch(host) &&
-            !host.endsWith("fenrirealm.com", ignoreCase = true)
+            (!host.endsWith("fenrirealm.com", ignoreCase = true) || isFenrirApiRequest)
         ) {
             executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
                 if (!looksLikeCloudflareChallenge(wvResponse)) {
@@ -227,7 +229,7 @@ class CloudflareKiller : Interceptor {
             }
 
             if (com.lagradost.quicknovel.BaseApplication.context != null &&
-                !host.endsWith("fenrirealm.com", ignoreCase = true)
+                (!host.endsWith("fenrirealm.com", ignoreCase = true) || isFenrirApiRequest)
             ) {
                 executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
                     if (!looksLikeCloudflareChallenge(wvResponse)) {
@@ -248,7 +250,7 @@ class CloudflareKiller : Interceptor {
         if (looksLikeCloudflareChallenge(finalResponse)) {
             finalResponse.close()
             if (com.lagradost.quicknovel.BaseApplication.context != null &&
-                !host.endsWith("fenrirealm.com", ignoreCase = true)
+                (!host.endsWith("fenrirealm.com", ignoreCase = true) || isFenrirApiRequest)
             ) {
                 executeViaWebViewAsOkHttpResponse(request)?.let { wvResponse ->
                     if (!looksLikeCloudflareChallenge(wvResponse)) {

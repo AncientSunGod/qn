@@ -98,6 +98,10 @@ class ReaderPreferences(preferences: PreferenceStore) {
         "translation_engine_mode",
         com.lagradost.quicknovel.util.translation.models.TranslationEngineMode.ORIGINAL.prefValue,
     )
+    val ttsScrollMode = preferences.getInt(
+        "reader_tts_scroll_mode",
+        0,
+    )
 }
 
 class ProviderPreferences(preferences: PreferenceStore) {

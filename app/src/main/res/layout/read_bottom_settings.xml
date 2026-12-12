@@ -67,6 +67,15 @@
                     style="@style/WhiteCheckmark"
                     android:text="@string/lock_tts" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/read_settings_tts_scroll_mode"
+                    style="@style/BlackButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="4dp"
+                    android:layout_marginBottom="4dp"
+                    app:icon="@drawable/swipe_vertical_24px"
+                    tools:text="TTS scroll behavior: Classic Top-Anchored (Original)" />
+
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/read_settings_show_time"
                     style="@style/WhiteCheckmark"
@@ -340,6 +349,14 @@
                         android:text="@string/sleep_timer"
                         app:icon="@drawable/nights_stay_24px" />
                 </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/read_voice_tts_scroll_mode"
+                    style="@style/BlackButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="10dp"
+                    app:icon="@drawable/swipe_vertical_24px"
+                    tools:text="TTS scroll behavior: Classic Top-Anchored (Original)" />
 
                 <TextView
                     android:id="@+id/read_settings_tts_speed_text"

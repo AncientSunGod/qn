@@ -3228,9 +3228,9 @@ object ExtensionJsRuntime {
     private class HtmlBridge(private val baseUrl: String) {
         private val maxHtmlChars = 8 * 1024 * 1024
         private val maxSelectorChars = 500
-        private val maxResults = 1_000
+        private val maxResults = 15_000
         private val maxDocuments = 64
-        private val maxSelections = 4_000
+        private val maxSelections = 8_000
         private var nextId = 1
         private val documents = object : java.util.LinkedHashMap<Int, Document>(64, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Document>?): Boolean {

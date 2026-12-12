@@ -449,5 +449,81 @@ class ReaderProgressTest {
             ),
         )
     }
+
+    @Test
+    fun classicTopTtsScrollAnchorsSmoothlyAndNeverTeleportsAfterUserDrag() {
+        assertEquals(TtsScrollMode.CLASSIC_TOP, TtsScrollMode.fromPref(null))
+        assertEquals(TtsScrollMode.CLASSIC_TOP, TtsScrollMode.fromPref(0))
+        assertEquals(TtsScrollMode.STICKY_LOCK, TtsScrollMode.fromPref(1))
+        assertEquals(TtsScrollMode.MANUAL, TtsScrollMode.fromPref(2))
+
+        // Only STICKY_LOCK snaps back to spoken line after a manual drag/fling
+        assertEquals(false, shouldSyncTtsAfterUserDrag(TtsScrollMode.CLASSIC_TOP))
+        assertEquals(true, shouldSyncTtsAfterUserDrag(TtsScrollMode.STICKY_LOCK))
+        assertEquals(false, shouldSyncTtsAfterUserDrag(TtsScrollMode.MANUAL))
+
+        assertEquals(
+            false,
+            shouldSkipTtsAutoScroll(
+                scrollMode = TtsScrollMode.CLASSIC_TOP,
+                isUserTouchingReader = false,
+                isUserScrollingReader = false,
+            ),
+        )
+        assertEquals(
+            true,
+            shouldSkipTtsAutoScroll(
+                scrollMode = TtsScrollMode.CLASSIC_TOP,
+                isUserTouchingReader = false,
+                isUserScrollingReader = true,
+            ),
+        )
+        assertEquals(
+            true,
+            shouldSkipTtsAutoScroll(
+                scrollMode = TtsScrollMode.MANUAL,
+                isUserTouchingReader = false,
+                isUserScrollingReader = false,
+            ),
+        )
+
+        val viewportTop = 100
+        val viewportBottom = 1900 // height = 1800, 14% comfort band -> 252 -> anchor at 352
+        val comfortMargin = 60
+        val topAnchorOffset = 252
+        // Inside top band -> zero deadband jitter
+        assertEquals(
+            0,
+            computeClassicTopTtsScrollDelta(
+                lineTop = 354,
+                lineBottom = 414,
+                viewportTop = viewportTop,
+                viewportBottom = viewportBottom,
+                comfortMargin = comfortMargin,
+                topAnchorOffset = topAnchorOffset,
+            ),
+        )
+        // Next line down -> gentle smooth scroll delta bringing line up into top comfort anchor
+        val downDelta = computeClassicTopTtsScrollDelta(
+            lineTop = 432,
+            lineBottom = 492,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            topAnchorOffset = topAnchorOffset,
+        )
+        assertEquals(80, downDelta)
+
+        // Line scrolled above top edge -> scrolls back up cleanly to anchor
+        val upDelta = computeClassicTopTtsScrollDelta(
+            lineTop = -148,
+            lineBottom = -88,
+            viewportTop = viewportTop,
+            viewportBottom = viewportBottom,
+            comfortMargin = comfortMargin,
+            topAnchorOffset = topAnchorOffset,
+        )
+        assertEquals(-500, upDelta)
+    }
 }
 

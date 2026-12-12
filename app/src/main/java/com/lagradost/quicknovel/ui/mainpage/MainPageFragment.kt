@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lagradost.cloudstream4.compose.CloudStreamThemeAppSettings
 import com.lagradost.cloudstream4.state.ObserveEffect
 import com.lagradost.quicknovel.CommonActivity.showToast
+import com.lagradost.quicknovel.mvvm.throwableToMessage
 
 
 class MainPageFragment : Fragment() {
@@ -61,7 +62,7 @@ class MainPageFragment : Fragment() {
 
                 ObserveEffect(viewModel.effect) { effect ->
                     when(effect) {
-                        is MainPageEffect.ErrorLoading -> showToast(effect.error.toString())
+                        is MainPageEffect.ErrorLoading -> showToast(throwableToMessage(effect.error))
                     }
                 }
                 MainPageScreen(state,viewModel::onAction)

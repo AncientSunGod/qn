@@ -41,11 +41,16 @@ class LatestFixesTest {
         assertEquals(directMsg, wrappedMsg)
         assertFalse(directMsg.contains("ExtensionMainAPI.kt"))
 
-        val lnError = IllegalStateException("LNReader extension 'WTR-LAB' failed during parseChapter: HTTP 403")
+        val lnError = IllegalStateException(
+            "java.lang.IllegalStateException: LNReader extension 'WTR-LAB' failed during parseChapter: HTTP 403 (extension-call.js#95)"
+        )
         assertEquals(
             "LNReader extension 'WTR-LAB' failed during parseChapter: HTTP 403",
             throwableToMessage(lnError),
         )
+
+        val timeoutError = java.util.concurrent.TimeoutException()
+        assertTrue(throwableToMessage(timeoutError).contains("Connection Timeout"))
     }
 
     @Test

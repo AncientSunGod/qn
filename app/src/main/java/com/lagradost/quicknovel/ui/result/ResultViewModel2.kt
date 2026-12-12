@@ -252,7 +252,7 @@ class ResultViewModel2(
 
     suspend fun initLoad() = withContext(Dispatchers.IO) {
         val result = try {
-            withTimeout(30_000L) {
+            withTimeout(45_000L) {
                 api?.loadResult(url)
             }
         } catch (_: TimeoutCancellationException) {

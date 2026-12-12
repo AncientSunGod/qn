@@ -149,14 +149,14 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(8), px(8), px(8), px(8))
-            setBackgroundColor(Color.parseColor("#181B24"))
+            setPadding(px(10), px(8), px(10), px(8))
+            setBackgroundColor(Color.parseColor("#111624"))
         }
 
         val closeButton = ImageButton(this).apply {
             setImageResource(R.drawable.ic_baseline_arrow_back_24)
             setColorFilter(Color.WHITE)
-            background = createPillBackground(Color.parseColor("#252A38"), px(18).toFloat())
+            background = createPillBackground(Color.parseColor("#1E263B"), px(18).toFloat(), Color.parseColor("#30FFFFFF"), px(1))
             contentDescription = getString(R.string.close)
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
             setOnClickListener { finishWithResult(verifiedResult) }
@@ -164,7 +164,7 @@ class CloudflareVerificationActivity : AppCompatActivity() {
 
         val urlPill = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = createPillBackground(Color.parseColor("#232734"), px(14).toFloat())
+            background = createPillBackground(Color.parseColor("#192033"), px(14).toFloat(), Color.parseColor("#24FFFFFF"), px(1))
             setPadding(px(12), px(6), px(12), px(6))
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = px(8)
@@ -219,10 +219,10 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         reloadStopButton = ImageButton(this).apply {
             setImageResource(R.drawable.refresh)
             setColorFilter(Color.WHITE)
-            background = createPillBackground(Color.parseColor("#252A38"), px(18).toFloat())
+            background = createPillBackground(Color.parseColor("#1E263B"), px(18).toFloat(), Color.parseColor("#28FFFFFF"), px(1))
             contentDescription = getString(R.string.refresh)
             layoutParams = LinearLayout.LayoutParams(px(40), px(40)).apply {
-                marginEnd = px(4)
+                marginEnd = px(6)
             }
             setOnClickListener {
                 if (isLoadingPage) {
@@ -236,7 +236,7 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         val moreButton = ImageButton(this).apply {
             setImageResource(R.drawable.ic_baseline_more_vert_24)
             setColorFilter(Color.WHITE)
-            background = createPillBackground(Color.parseColor("#252A38"), px(18).toFloat())
+            background = createPillBackground(Color.parseColor("#1E263B"), px(18).toFloat(), Color.parseColor("#28FFFFFF"), px(1))
             contentDescription = getString(R.string.history_more_options)
             layoutParams = LinearLayout.LayoutParams(px(40), px(40))
             setOnClickListener { anchor ->
@@ -258,17 +258,17 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         statusContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(px(12), px(8), px(12), px(8))
-            setBackgroundColor(Color.parseColor("#222634"))
+            setPadding(px(12), px(10), px(12), px(10))
+            background = createPillBackground(Color.parseColor("#161D2E"), 0f, Color.parseColor("#22FFFFFF"), px(1))
             visibility = if (isVerificationMode) View.VISIBLE else View.GONE
         }
 
         statusView = TextView(this).apply {
             text = "Complete the verification challenge below, then tap Done & Retry."
-            setTextColor(Color.parseColor("#DCE2F0"))
+            setTextColor(Color.parseColor("#E3E9F7"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = px(8)
+                marginEnd = px(10)
             }
         }
 
@@ -276,8 +276,8 @@ class CloudflareVerificationActivity : AppCompatActivity() {
             text = getString(R.string.done_and_retry)
             isAllCaps = false
             setTextColor(Color.WHITE)
-            background = createPillBackground(Color.parseColor("#3B6AF5"), px(10).toFloat())
-            setPadding(px(14), px(6), px(14), px(6))
+            background = createPillBackground(Color.parseColor("#3B6AF5"), px(12).toFloat(), Color.parseColor("#44FFFFFF"), px(1))
+            setPadding(px(16), px(6), px(16), px(6))
             setOnClickListener { finishWithResult(true) }
         }
 
@@ -420,7 +420,7 @@ class CloudflareVerificationActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(px(12), px(6), px(12), px(6))
-            setBackgroundColor(Color.parseColor("#181B24"))
+            setBackgroundColor(Color.parseColor("#111624"))
         }
 
         backNavButton = ImageButton(this).apply {
@@ -457,22 +457,9 @@ class CloudflareVerificationActivity : AppCompatActivity() {
             setOnClickListener { webView?.reload() }
         }
 
-        val clearCookiesButton = Button(this).apply {
-            text = "Clear cookies"
-            isAllCaps = false
-            setTextColor(Color.parseColor("#DCE2F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            background = createPillBackground(Color.parseColor("#252A38"), px(10).toFloat())
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, px(36)).apply {
-                marginStart = px(8)
-            }
-            setOnClickListener { clearCurrentSiteCookies() }
-        }
-
         bottomBar.addView(backNavButton)
         bottomBar.addView(forwardNavButton)
         bottomBar.addView(navReloadButton)
-        bottomBar.addView(clearCookiesButton)
 
         root.addView(topBar)
         root.addView(progressBar)
@@ -520,7 +507,14 @@ class CloudflareVerificationActivity : AppCompatActivity() {
                     true
                 }
                 2 -> {
-                    clearCurrentSiteCookies()
+                    androidx.appcompat.app.AlertDialog.Builder(this, R.style.AlertDialogCustom)
+                        .setTitle(R.string.clear_cookies)
+                        .setMessage("Clear saved cookies and cached session headers for this site?")
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            clearCurrentSiteCookies()
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
                     true
                 }
                 3 -> {
@@ -570,10 +564,18 @@ class CloudflareVerificationActivity : AppCompatActivity() {
         imm?.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
-    private fun createPillBackground(color: Int, radius: Float): GradientDrawable {
+    private fun createPillBackground(
+        color: Int,
+        radius: Float,
+        strokeColor: Int = Color.TRANSPARENT,
+        strokeWidthPx: Int = 0,
+    ): GradientDrawable {
         return GradientDrawable().apply {
             setColor(color)
             cornerRadius = radius
+            if (strokeWidthPx > 0 && strokeColor != Color.TRANSPARENT) {
+                setStroke(strokeWidthPx, strokeColor)
+            }
         }
     }
 

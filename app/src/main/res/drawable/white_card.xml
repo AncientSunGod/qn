@@ -8,6 +8,20 @@
                 android:topRightRadius="24dp" />
         </shape>
     </item>
+    <item>
+        <shape>
+            <gradient
+                android:angle="270"
+                android:centerColor="#04FFFFFF"
+                android:centerY="0.28"
+                android:endColor="#00FFFFFF"
+                android:startColor="#14FFFFFF"
+                android:type="linear" />
+            <corners
+                android:topLeftRadius="24dp"
+                android:topRightRadius="24dp" />
+        </shape>
+    </item>
     <item android:bottom="-2dp">
         <shape>
             <stroke

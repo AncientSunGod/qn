@@ -100,8 +100,8 @@ object ExtensionHttpClient {
         val bodyBytes: ByteArray = body.toByteArray(Charsets.UTF_8),
     )
 
-    private const val CONNECT_TIMEOUT_MS = 10_000L
-    private const val READ_TIMEOUT_MS = 15_000L
+    private const val CONNECT_TIMEOUT_MS = 8_000L
+    private const val READ_TIMEOUT_MS = 12_000L
     private const val MAX_REDIRECTS = 5
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
     private const val MAX_REQUEST_BYTES = 256 * 1024
@@ -401,7 +401,9 @@ object ExtensionHttpClient {
                         method = currentMethod,
                         referer = callerReferer,
                     )
-                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true)) {
+                    val isFenrirApiRequest = requestHost.endsWith("fenrirealm.com", ignoreCase = true) &&
+                        currentUrl.contains("/api/new/v2/chapters/", ignoreCase = true)
+                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true) || isFenrirApiRequest) {
                         val wvResponse = executeViaWebViewBridge(
                             url = currentUrl,
                             method = currentMethod,
@@ -508,7 +510,9 @@ object ExtensionHttpClient {
                         method = currentMethod,
                         referer = callerReferer,
                     )
-                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true)) {
+                    val isFenrirApiRequest = requestHost.endsWith("fenrirealm.com", ignoreCase = true) &&
+                        currentUrl.contains("/api/new/v2/chapters/", ignoreCase = true)
+                    if (!requestHost.endsWith("fenrirealm.com", ignoreCase = true) || isFenrirApiRequest) {
                         val wvResponse = executeViaWebViewBridge(
                             url = currentUrl,
                             method = currentMethod,

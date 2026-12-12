@@ -629,6 +629,8 @@ object SettingScreen : SearchableSettings {
                             var extensionSearchQuery by remember { mutableStateOf("") }
                             var selectedLanguageFilter by remember { mutableStateOf("All") }
                             var pendingExtensionInstall by remember { mutableStateOf<com.lagradost.quicknovel.extensions.ExtensionListing?>(null) }
+                            var pendingExtensionUpdateAll by remember { mutableStateOf<List<com.lagradost.quicknovel.extensions.ExtensionListing>?>(null) }
+                            var updatingAllExtensions by remember { mutableStateOf(false) }
                             var pendingExtensionSettings by remember { mutableStateOf<InstalledExtension?>(null) }
                             var pluginSettings by remember { mutableStateOf(emptyList<ExtensionSetting>()) }
                             var pluginSettingsLoading by remember { mutableStateOf(false) }
@@ -640,6 +642,22 @@ object SettingScreen : SearchableSettings {
                                     .distinct()
                                     .sorted()
                             }
+                            val outdatedUpdatesById = remember(installedExtensions, extensionListings) {
+                                buildMap<String, com.lagradost.quicknovel.extensions.ExtensionListing> {
+                                    for (installed in installedExtensions) {
+                                        val candidates = extensionListings.filter { it.id == installed.id }
+                                        val preferred = candidates.firstOrNull {
+                                            it.repositoryUrl == installed.repositoryUrl
+                                        } ?: candidates.firstOrNull()
+                                        if (preferred != null && preferred.version != installed.version) {
+                                            put(installed.id, preferred)
+                                        }
+                                    }
+                                }
+                            }
+                            val outdatedUpdateListings = remember(outdatedUpdatesById) {
+                                outdatedUpdatesById.values.toList()
+                            }
                             val filteredExtensionListings = extensionListings.filter { entry ->
                                 val matchesLanguage = selectedLanguageFilter == "All" ||
                                     entry.language.equals(selectedLanguageFilter, ignoreCase = true)
@@ -650,6 +668,46 @@ object SettingScreen : SearchableSettings {
                                     entry.language.contains(query, ignoreCase = true) ||
                                     entry.id.contains(query, ignoreCase = true)
                                 matchesLanguage && matchesQuery
+                            }
+
+                            fun syncInstalledExtensionProviders() {
+                                val extensionProviders = getInstalledExtensionProviderInfo(context)
+                                settings.provider.searchProvidersList.set(
+                                    settings.provider.searchProvidersList.get() + extensionProviders.map { it.name }
+                                )
+                                settings.provider.searchLangList.set(
+                                    settings.provider.searchLangList.get() + extensionProviders.map { it.lang }
+                                )
+                                APIRepository.providersActive = context.getApiSettings()
+                                com.lagradost.quicknovel.extensions.ExtensionProviderRegistry.notifyChanged()
+                            }
+
+                            fun updateAllExtensions(targets: List<com.lagradost.quicknovel.extensions.ExtensionListing>) {
+                                if (targets.isEmpty() || updatingAllExtensions) return
+                                updatingAllExtensions = true
+                                repositoryStatus = "Updating ${targets.size} extension(s)…"
+                                scope.launch {
+                                    var updatedCount = 0
+                                    var failedCount = 0
+                                    withContext(Dispatchers.IO) {
+                                        targets.forEach { entry ->
+                                            val result = com.lagradost.quicknovel.extensions.ExtensionRepositoryManager.install(context, entry)
+                                            if (result.isSuccess) {
+                                                updatedCount++
+                                            } else {
+                                                failedCount++
+                                            }
+                                        }
+                                    }
+                                    installedExtensions = com.lagradost.quicknovel.extensions.ExtensionRepositoryManager.getInstalledExtensions(context)
+                                    syncInstalledExtensionProviders()
+                                    updatingAllExtensions = false
+                                    repositoryStatus = buildString {
+                                        append("Updated $updatedCount extension(s)")
+                                        if (failedCount > 0) append(" ($failedCount failed)")
+                                        append(". Providers refreshed.")
+                                    }
+                                }
                             }
 
                             fun openPluginSettings(extension: InstalledExtension) {
@@ -702,9 +760,17 @@ object SettingScreen : SearchableSettings {
                                 }
                             }
 
+                            val extensionsWidgetSubtitle = when {
+                                outdatedUpdateListings.isNotEmpty() ->
+                                    "${installedExtensions.size} installed · ${outdatedUpdateListings.size} update(s) available"
+                                installedExtensions.isNotEmpty() ->
+                                    "${installedExtensions.size} installed · Add LNReader repositories, filter by language, and update sources."
+                                else ->
+                                    "Add LNReader repositories, filter by language, and install sources."
+                            }
                             TextPreferenceWidget(
                                 title = "Extension repositories",
-                                subtitle = "Add LNReader repositories, filter by language, and install sources.",
+                                subtitle = extensionsWidgetSubtitle,
                                 icon = painterResource(R.drawable.extension_24px),
                                 onPreferenceClick = {
                                     extensionRepositories = ExtensionRepositoryManager.getRepositories(context)
@@ -725,6 +791,8 @@ object SettingScreen : SearchableSettings {
                                     extensionListings = extensionListings,
                                     filteredExtensionListings = filteredExtensionListings,
                                     installedExtensions = installedExtensions,
+                                    outdatedUpdatesById = outdatedUpdatesById,
+                                    updatingAllExtensions = updatingAllExtensions,
                                     availableLanguages = availableLanguages,
                                     selectedLanguageFilter = selectedLanguageFilter,
                                     onSelectLanguageFilter = { selectedLanguageFilter = it },
@@ -762,6 +830,11 @@ object SettingScreen : SearchableSettings {
                                     },
                                     onRefreshCatalog = { refreshExtensionCatalog() },
                                     onInstallExtension = { entry -> pendingExtensionInstall = entry },
+                                    onUpdateAllExtensions = {
+                                        if (outdatedUpdateListings.isNotEmpty()) {
+                                            pendingExtensionUpdateAll = outdatedUpdateListings
+                                        }
+                                    },
                                     onOpenExtensionSettings = { installed -> openPluginSettings(installed) },
                                     onUninstallExtension = { installed ->
                                         val removedProvider = getInstalledExtensionProviderInfo(context)
@@ -948,6 +1021,27 @@ object SettingScreen : SearchableSettings {
                                     },
                                     dismissButton = {
                                         TextButton(onClick = { pendingExtensionInstall = null }) { Text("Cancel") }
+                                    }
+                                )
+                            }
+                            if (pendingExtensionUpdateAll != null) {
+                                val targets = pendingExtensionUpdateAll!!
+                                AlertDialog(
+                                    onDismissRequest = { pendingExtensionUpdateAll = null },
+                                    title = { Text("Update ${targets.size} extension(s)?") },
+                                    text = {
+                                        Text(
+                                            "Updates will download the latest extension bundles (${targets.joinToString { it.name }}). Extensions execute JavaScript inside QuickNovel's process."
+                                        )
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            pendingExtensionUpdateAll = null
+                                            updateAllExtensions(targets)
+                                        }) { Text("Update All") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { pendingExtensionUpdateAll = null }) { Text("Cancel") }
                                     }
                                 )
                             }
@@ -1513,6 +1607,33 @@ object SettingScreen : SearchableSettings {
                         preference = settings.reader.cleanerMode,
                     ),
                     Preference.PreferenceItem.ListPreference(
+                        icon = painterResource(R.drawable.ic_baseline_volume_up_24),
+                        title = stringResource(R.string.tts_scroll_mode),
+                        subtitleProvider = { v, e ->
+                            "${e[v].orEmpty()} · ${stringResource(R.string.tts_scroll_mode_desc)}"
+                        },
+                        preference = settings.reader.ttsScrollMode,
+                        entries = persistentMapOf(
+                            com.lagradost.quicknovel.TtsScrollMode.CLASSIC_TOP.prefValue to
+                                stringResource(R.string.tts_scroll_classic_top),
+                            com.lagradost.quicknovel.TtsScrollMode.STICKY_LOCK.prefValue to
+                                stringResource(R.string.tts_scroll_sticky_lock),
+                            com.lagradost.quicknovel.TtsScrollMode.MANUAL.prefValue to
+                                stringResource(R.string.tts_scroll_manual),
+                        ),
+                        onValueChanged = { value ->
+                            com.lagradost.quicknovel.BaseApplication.setKey(
+                                com.lagradost.quicknovel.EPUB_TTS_SCROLL_MODE,
+                                value,
+                            )
+                            com.lagradost.quicknovel.BaseApplication.setKey(
+                                com.lagradost.quicknovel.EPUB_TTS_LOCK,
+                                value != com.lagradost.quicknovel.TtsScrollMode.MANUAL.prefValue,
+                            )
+                            true
+                        },
+                    ),
+                    Preference.PreferenceItem.ListPreference(
                         icon = painterResource(R.drawable.translate_24px),
                         title = stringResource(R.string.translation_engine_mode),
                         preference = settings.reader.translationEngineMode,
@@ -1914,6 +2035,8 @@ private fun ExtensionsManagerDialog(
     extensionListings: List<com.lagradost.quicknovel.extensions.ExtensionListing>,
     filteredExtensionListings: List<com.lagradost.quicknovel.extensions.ExtensionListing>,
     installedExtensions: List<InstalledExtension>,
+    outdatedUpdatesById: Map<String, com.lagradost.quicknovel.extensions.ExtensionListing>,
+    updatingAllExtensions: Boolean,
     availableLanguages: List<String>,
     selectedLanguageFilter: String,
     onSelectLanguageFilter: (String) -> Unit,
@@ -1928,6 +2051,7 @@ private fun ExtensionsManagerDialog(
     onRemoveRepo: (String) -> Unit,
     onRefreshCatalog: () -> Unit,
     onInstallExtension: (com.lagradost.quicknovel.extensions.ExtensionListing) -> Unit,
+    onUpdateAllExtensions: () -> Unit,
     onOpenExtensionSettings: (InstalledExtension) -> Unit,
     onUninstallExtension: (InstalledExtension) -> Unit,
     onDismiss: () -> Unit,
@@ -1941,6 +2065,7 @@ private fun ExtensionsManagerDialog(
             }
         )
     }
+    val outdatedCount = outdatedUpdatesById.size
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1974,9 +2099,9 @@ private fun ExtensionsManagerDialog(
                         actions = {
                             IconButton(
                                 onClick = onRefreshCatalog,
-                                enabled = !repositoryRefreshing && extensionRepositories.isNotEmpty(),
+                                enabled = !repositoryRefreshing && !updatingAllExtensions && extensionRepositories.isNotEmpty(),
                             ) {
-                                if (repositoryRefreshing) {
+                                if (repositoryRefreshing || updatingAllExtensions) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(20.dp),
                                         strokeWidth = 2.dp,
@@ -2007,7 +2132,11 @@ private fun ExtensionsManagerDialog(
                             onClick = { selectedTab = 1 },
                             text = {
                                 Text(
-                                    text = "Installed (${installedExtensions.size})",
+                                    text = if (outdatedCount > 0) {
+                                        "Installed (${installedExtensions.size} · ${outdatedCount}↑)"
+                                    } else {
+                                        "Installed (${installedExtensions.size})"
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -2025,7 +2154,7 @@ private fun ExtensionsManagerDialog(
                             },
                         )
                     }
-                    if (repositoryRefreshing) {
+                    if (repositoryRefreshing || updatingAllExtensions) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     if (repositoryStatus.isNotBlank()) {
@@ -2053,6 +2182,31 @@ private fun ExtensionsManagerDialog(
                             .fillMaxSize()
                             .padding(innerPadding),
                     ) {
+                        if (outdatedCount > 0) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                                    .liquidGlass(shape = RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Updates available ($outdatedCount)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(
+                                    onClick = onUpdateAllExtensions,
+                                    enabled = !repositoryRefreshing && !updatingAllExtensions,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                ) {
+                                    Text(if (updatingAllExtensions) "Updating…" else "Update All ($outdatedCount)")
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = extensionSearchQuery,
                             onValueChange = onExtensionSearchQueryChange,
@@ -2175,7 +2329,7 @@ private fun ExtensionsManagerDialog(
                                         }
                                         Button(
                                             onClick = { onInstallExtension(entry) },
-                                            enabled = !repositoryRefreshing,
+                                            enabled = !repositoryRefreshing && !updatingAllExtensions,
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                                         ) {
                                             Text(
@@ -2213,6 +2367,42 @@ private fun ExtensionsManagerDialog(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        if (outdatedCount > 0) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liquidGlass(shape = RoundedCornerShape(16.dp))
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Text(
+                                            text = "Updates available ($outdatedCount)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        Text(
+                                            text = "Newer LNReader plugin versions are ready.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Button(
+                                        onClick = onUpdateAllExtensions,
+                                        enabled = !repositoryRefreshing && !updatingAllExtensions,
+                                    ) {
+                                        Text(if (updatingAllExtensions) "Updating…" else "Update All ($outdatedCount)")
+                                    }
+                                }
+                            }
+                        }
                         if (installedExtensions.isEmpty()) {
                             item {
                                 Surface(
@@ -2242,6 +2432,7 @@ private fun ExtensionsManagerDialog(
                             }
                         }
                         items(installedExtensions, key = { "installed:${it.id}" }) { installed ->
+                            val updateEntry = outdatedUpdatesById[installed.id]
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
@@ -2277,9 +2468,19 @@ private fun ExtensionsManagerDialog(
                                                 fontWeight = FontWeight.SemiBold,
                                             )
                                             Text(
-                                                text = "${installed.language} · v${installed.version} · ${installed.site}",
+                                                text = buildString {
+                                                    append("${installed.language} · v${installed.version}")
+                                                    if (updateEntry != null) {
+                                                        append(" → v${updateEntry.version}")
+                                                    }
+                                                    append(" · ${installed.site}")
+                                                },
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (updateEntry != null) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
                                                 maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -2290,6 +2491,16 @@ private fun ExtensionsManagerDialog(
                                         horizontalArrangement = Arrangement.End,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        if (updateEntry != null) {
+                                            Button(
+                                                onClick = { onInstallExtension(updateEntry) },
+                                                enabled = !repositoryRefreshing && !updatingAllExtensions,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                modifier = Modifier.padding(end = 8.dp),
+                                            ) {
+                                                Text("Update")
+                                            }
+                                        }
                                         if (installed.hasSettings) {
                                             OutlinedButton(
                                                 onClick = { onOpenExtensionSettings(installed) },

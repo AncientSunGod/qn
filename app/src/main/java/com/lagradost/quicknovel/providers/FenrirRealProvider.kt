@@ -137,7 +137,6 @@ internal fun renderFenrirTipTapDocToHtml(raw: String): String? {
 
 internal fun sanitizeFenrirChapterHtml(rawHtml: String): String? {
     if (rawHtml.isBlank()) return null
-    if (isFenrirVerificationHtml(rawHtml)) return null
     val doc = Jsoup.parseBodyFragment(rawHtml)
     doc.select("script, style, iframe, svg, noscript, [aria-hidden=\"true\"], .reader-attribution, [data-fr-attr]")
         .remove()
@@ -152,7 +151,7 @@ internal fun sanitizeFenrirChapterHtml(rawHtml: String): String? {
     val cleaned = doc.body().html()
         .replace(FENRIR_ZERO_WIDTH_REGEX, "")
         .trim()
-    return cleaned.takeIf { it.isNotBlank() && !isFenrirVerificationHtml(cleaned) }
+    return cleaned.takeIf { it.isNotBlank() && !isFenrirVerificationHtml(it) }
 }
 
 private fun sha256Bytes(input: String): ByteArray =
@@ -612,7 +611,10 @@ object FenrirRealProvider : MainAPI() {
         }.getOrNull() ?: return false
         captureTokenFromHeaders(res.headers)
         if (res.code !in 200..299) {
-            cachedReadToken = null
+            if (res.code == 401) {
+                cachedReadToken = null
+                cachedTokenExpiresAtSec = 0L
+            }
             return false
         }
         val obj = runCatching { JSONObject(res.text) }.getOrNull() ?: return false
@@ -627,7 +629,6 @@ object FenrirRealProvider : MainAPI() {
             }
             true
         } else {
-            cachedReadToken = null
             false
         }
     }
@@ -662,7 +663,7 @@ object FenrirRealProvider : MainAPI() {
             val resolvedPair = runCatching {
                 withTimeoutOrNull(18_000L) {
                     WebViewResolver(scriptToFinish = waitScript).resolveUsingWebView(
-                        url = baseChapterUrl,
+                        request = com.lagradost.nicehttp.requestCreator("GET", baseChapterUrl),
                         maxTimeout = 16.seconds,
                         requestCallBack = { req ->
                             val nowCookies = runCatching { utils.getAllCookiesForUrl(req.url.toString()) }.getOrDefault(emptyMap())
@@ -672,7 +673,6 @@ object FenrirRealProvider : MainAPI() {
                     )
                 }
             }.getOrNull()
-            cachedReadToken = null
             activeReadToken()
             val html = resolvedPair?.first as? String
             if (!html.isNullOrBlank() && !isFenrirVerificationHtml(html)) {
@@ -876,8 +876,32 @@ object FenrirRealProvider : MainAPI() {
             }
         }
 
-        // 1. Try chapter REST API (reusing cached/CookieManager fr_read if present)
+        suspend fun tryChapterApiViaWebView(): String? {
+            if (chapterRef == null || com.lagradost.quicknovel.BaseApplication.context == null) return null
+            val chapterApiUrl = "$mainUrl/api/new/v2/chapters/$chapterRef"
+            val wvResult = WebViewResolver.executeHttpViaWebView(
+                url = chapterApiUrl,
+                method = "GET",
+                headers = mapOf(
+                    "Accept" to "application/json",
+                    "X-Accepts-Encrypted-Content" to "3",
+                ),
+                recoveryUrl = baseChapterUrl,
+                timeoutMs = 15_000L,
+            ) ?: return null
+            if (wvResult.statusCode !in 200..299) return null
+            val text = wvResult.bodyBytes.toString(Charsets.UTF_8)
+            val tok = activeReadToken()
+            return parseFenrirApiChapterJson(text, tok)?.also {
+                WebViewResolver.markHostRequiresWebViewFetch("fenrirealm.com")
+            }
+        }
+
+        // 1. Try chapter REST API (reusing warm WebView session if already active, or OkHttp)
         if (chapterRef != null) {
+            if (WebViewResolver.shouldPreferWebViewFetch("fenrirealm.com")) {
+                tryChapterApiViaWebView()?.let { return it }
+            }
             if (activeReadToken() == null) {
                 mintReadToken(chapterRef, baseChapterUrl)
             }
@@ -886,13 +910,21 @@ object FenrirRealProvider : MainAPI() {
             if (apiChallenged) sawChallenge = true
         }
 
-        // 2. If API was gated by Cap PoW / encrypted without fr_read, run one bounded silent WebView
-        // pass on the chapter page so SvelteKit + Cap WASM can mint fr_read and render content.
+        // 2. If API was gated by Cap PoW / encrypted without fr_read, try the warm Chromium
+        // origin session first, then run one bounded silent WebView pass on the chapter page
+        // so SvelteKit + Cap WASM can mint fr_read and render content.
         if (sawChallenge) {
-            resolveChapterViaWebView(baseChapterUrl)?.let { return it }
-            if (chapterRef != null && activeReadToken() != null) {
-                val (_, retriedApiHtml) = tryChapterApiOnce()
-                if (!retriedApiHtml.isNullOrBlank()) return retriedApiHtml
+            tryChapterApiViaWebView()?.let { return it }
+            resolveChapterViaWebView(baseChapterUrl)?.let {
+                WebViewResolver.markHostRequiresWebViewFetch("fenrirealm.com")
+                return it
+            }
+            if (chapterRef != null) {
+                tryChapterApiViaWebView()?.let { return it }
+                if (activeReadToken() != null) {
+                    val (_, retriedApiHtml) = tryChapterApiOnce()
+                    if (!retriedApiHtml.isNullOrBlank()) return retriedApiHtml
+                }
             }
             throw CloudflareChallengeException(
                 url = baseChapterUrl,

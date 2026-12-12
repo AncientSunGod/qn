@@ -166,5 +166,27 @@ class ProviderAndCookieFixesTest {
             normalizeWtrLabImageUrl("https://wtr-lab.com/api/v2/img?src=abc&w=344"),
         )
     }
+
+    @Test
+    fun fenrirSanitizerStripsDecoyWatermarkWithoutDiscardingRealChapter() {
+        val rawWithDecoy = """
+            <div class="reader-area">
+                <div aria-hidden="true"><span>Verifying access...</span></div>
+                <p data-fr-attr="watermark">Hidden attribution</p>
+                <p>The protagonist stepped into the hall.</p>
+                <script>window.__fr_verify = true;</script>
+            </div>
+        """.trimIndent()
+        val sanitized = sanitizeFenrirChapterHtml(rawWithDecoy)
+        assertTrue(sanitized != null && sanitized.contains("The protagonist stepped into the hall."))
+        assertFalse(sanitized!!.contains("Verifying access"))
+        assertFalse(sanitized.contains("Hidden attribution"))
+        assertFalse(sanitized.contains("<script"))
+
+        val genuineChallenge = """
+            <html><body><div class="cf-turnstile">Just a moment... Confirm you're human</div></body></html>
+        """.trimIndent()
+        assertNull(sanitizeFenrirChapterHtml(genuineChallenge))
+    }
 }
 
